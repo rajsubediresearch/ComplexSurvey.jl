@@ -1,6 +1,7 @@
 using ComplexSurvey
 using DataFrames
 using CSV
+using StatsAPI
 using Test
 
 # Ground truth from the R `survey` pipeline on NHANES 2015-2018,
@@ -66,6 +67,7 @@ des = SurveyDesign(df; strata = :SDMVSTRA, psu = :SDMVPSU, weights = :WTMEC4YR)
         by = svyby(des, :htn, :sex)
         @test nrow(by) == 2
         @test sum(by.n) == 10_739
+        @test :sex in propertynames(by)
     end
 
     @testset "missing data handled as a domain" begin
@@ -88,6 +90,21 @@ des = SurveyDesign(df; strata = :SDMVSTRA, psu = :SDMVPSU, weights = :WTMEC4YR)
         df2 = copy(df); df2.one = ones(nrow(df2))
         d2 = SurveyDesign(df2; strata = :SDMVSTRA, psu = :SDMVPSU, weights = :WTMEC4YR)
         @test svymean(d2, :one).se ≈ 0 atol = 1e-12
+    end
+
+    @testset "StatsAPI generics, not shadowed copies" begin
+        # The whole point of extending StatsAPI: these must be the SAME
+        # functions StatsBase/GLM use, so a downstream `using StatsBase`
+        # doesn't make every call site ambiguous.
+        for f in (:confint, :nobs, :stderror, :vcov, :coef, :coefnames,
+                  :coeftable, :dof, :dof_residual, :modelmatrix, :response)
+            @test getfield(ComplexSurvey, f) === getfield(StatsAPI, f)
+        end
+
+        e = svymean(des, :htn)
+        @test nobs(e) == 10_739
+        @test dof(e) == 30
+        @test dof(des) == degf(des)
     end
 
 end

@@ -14,10 +14,6 @@
 # n - p instead silently produces intervals that are far too narrow.
 # =====================================================================
 
-# Imported here rather than in ComplexSurvey.jl so this file is
-# self-contained: the complementary CDFs are only used for GLM inference.
-using StatsFuns: tdistccdf, fdistccdf
-
 # ---------------------------------------------------------------------
 # Families
 # ---------------------------------------------------------------------
@@ -51,7 +47,7 @@ effectname(::Gaussian) = "Coef"
 # ---------------------------------------------------------------------
 
 """
-    modelmatrix(data, terms; refs)
+    designmatrix(data, terms; refs)
 
 Build a model matrix with an intercept. Numeric columns enter as-is;
 non-numeric columns are dummy-coded against a reference level (default:
@@ -64,18 +60,18 @@ Returns `(X, names, termof)` where `termof[k]` is the source variable of
 column `k` -- needed by `waldtest` to group dummies belonging to one
 factor.
 """
-function modelmatrix(data::DataFrame, terms::Vector{Symbol};
+function designmatrix(data::DataFrame, terms::Vector{Symbol};
                      refs::Dict{Symbol,<:Any} = Dict{Symbol,Any}())
     n = nrow(data)
     cols = Vector{Vector{Float64}}([ones(n)])
-    names = String["(Intercept)"]
+    nms = String["(Intercept)"]
     termof = Symbol[Symbol("(Intercept)")]
 
     for t in terms
         v = data[!, t]
         if eltype(skipmissing(v)) <: Real
             push!(cols, Float64[ismissing(x) ? 0.0 : Float64(x) for x in v])
-            push!(names, String(t))
+            push!(nms, String(t))
             push!(termof, t)
         else
             levs = sort(unique(skipmissing(v)))
@@ -84,16 +80,17 @@ function modelmatrix(data::DataFrame, terms::Vector{Symbol};
             for l in levs
                 l == ref && continue
                 push!(cols, Float64[coalesce(x == l, false) ? 1.0 : 0.0 for x in v])
-                push!(names, string(t, l))
+                push!(nms, string(t, l))
                 push!(termof, t)
             end
         end
     end
-    return reduce(hcat, cols), names, termof
+    return reduce(hcat, cols), nms, termof
 end
 
-# rows usable for the model: complete on response and all predictors
-function completecases(data::DataFrame, y::Symbol, terms::Vector{Symbol})
+# rows usable for the model: complete on response and all predictors.
+# Named with a leading underscore: DataFrames also exports `completecases`.
+function _completecases(data::DataFrame, y::Symbol, terms::Vector{Symbol})
     keep = trues(nrow(data))
     for c in vcat(y, terms)
         col = data[!, c]
@@ -111,6 +108,7 @@ end
 struct SurveyGLM
     family::SurveyFamily
     response::Symbol
+    X::Matrix{Float64}
     coefnames::Vector{String}
     termof::Vector{Symbol}
     coef::Vector{Float64}
@@ -123,12 +121,16 @@ struct SurveyGLM
     iters::Int
 end
 
-coef(m::SurveyGLM)      = m.coef
-vcov(m::SurveyGLM)      = m.vcov
-stderror(m::SurveyGLM)  = m.se
-degf(m::SurveyGLM)      = m.df
-nobs(m::SurveyGLM)      = m.n
-coefnames(m::SurveyGLM) = m.coefnames
+coef(m::SurveyGLM)         = m.coef
+vcov(m::SurveyGLM)         = m.vcov
+stderror(m::SurveyGLM)     = m.se
+nobs(m::SurveyGLM)         = m.n
+coefnames(m::SurveyGLM)    = m.coefnames
+modelmatrix(m::SurveyGLM)  = m.X
+response(m::SurveyGLM)     = m.response
+degf(m::SurveyGLM)         = m.df
+dof(m::SurveyGLM)          = length(m.coef)
+dof_residual(m::SurveyGLM) = m.df
 
 """
     confint(m; level = 0.95, exponentiate = nothing)
@@ -199,11 +201,11 @@ function svyglm(des::SurveyDesign, y::Symbol, terms::Vector{Symbol};
                 maxiter::Int = 50, tol::Real = 1e-10)
 
     data = des.data
-    keep = completecases(data, y, terms)
+    keep = _completecases(data, y, terms)
     n = count(keep)
     n > 0 || error("no complete cases for this model")
 
-    X, names, termof = modelmatrix(data, terms; refs = refs)
+    X, nms, termof = designmatrix(data, terms; refs = refs)
     @inbounds for i in eachindex(keep), j in axes(X, 2)
         keep[i] || (X[i, j] = 0.0)
     end
@@ -257,7 +259,7 @@ function svyglm(des::SurveyDesign, y::Symbol, terms::Vector{Symbol};
     dfres = dfd + 1 - p                 # R survey convention
     dfres > 0 || @warn "residual df is $dfres; model has more coefficients than the design supports"
 
-    SurveyGLM(family, y, names, termof, b, Matrix(V), se, dfres, dfd, n, converged, it)
+    SurveyGLM(family, y, X, nms, termof, b, Matrix(V), se, dfres, dfd, n, converged, it)
 end
 
 # ---------------------------------------------------------------------

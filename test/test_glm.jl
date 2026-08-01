@@ -1,6 +1,8 @@
 using ComplexSurvey
 using DataFrames
 using CSV
+using LinearAlgebra
+using StatsAPI
 using Test
 
 # Ground truth from the R `survey` pipeline, Script 06.
@@ -124,8 +126,8 @@ row(m, term) = coeftable(m)[findfirst(==(term), coefnames(m)), :]
         @test nobs(m) < 7000
     end
 
-    @testset "model matrix construction" begin
-        X, nms, termof = modelmatrix(df, [:age, :sex]; refs = REFS)
+    @testset "design matrix construction" begin
+        X, nms, termof = designmatrix(df, [:age, :sex]; refs = REFS)
         @test nms == ["(Intercept)", "age", "sexFemale"]
         @test all(X[:, 1] .== 1)
         @test termof == [Symbol("(Intercept)"), :age, :sex]
@@ -138,6 +140,18 @@ row(m, term) = coeftable(m)[findfirst(==(term), coefnames(m)), :]
         @test m.converged
         ct = coeftable(m)
         @test "Coef" in names(ct)             # not exponentiated
+    end
+
+    @testset "SurveyGLM implements the StatsAPI interface" begin
+        m = svyglm(des, :htn, [:sodium_1000, :age]; refs = REFS)
+        @test length(coef(m)) == 3
+        @test size(vcov(m)) == (3, 3)
+        @test stderror(m) ≈ sqrt.(diag(vcov(m)))
+        @test dof(m) == 3                     # number of coefficients
+        @test dof_residual(m) == 30 + 1 - 3   # R survey convention
+        @test response(m) == :htn
+        @test size(modelmatrix(m), 2) == 3
+        @test coefnames(m)[1] == "(Intercept)"
     end
 
 end
