@@ -85,6 +85,7 @@ svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
 | `svymean`, `svytotal`, `svyprop` | with `domain =` subpopulation estimation |
 | `svyby` | estimates across levels of a grouping variable |
 | `svyglm` | Binomial (logit), Poisson (log), Gaussian (identity), interaction terms, `subset =` for stratified models |
+| link functions | clamped exactly as R clamps them, so perfect separation degrades the way it does in R rather than crashing |
 | `waldtest` | multi-df joint tests (`regTermTest` analogue), including joint tests of interactions |
 | `svychisq` | Rao-Scott `:F` and `:Chisq`, plus `:Wald` |
 | `svyttest` | design-based two-group mean comparison |
@@ -104,10 +105,10 @@ Multistage designs are out of scope by construction: NHANES public-use files are
 single-stage, and the second stage contributes nothing to the variance under
 with-replacement sampling.
 
-## Four conventions worth knowing
+## Five conventions worth knowing
 
-These are the things that silently produce wrong numbers if you get them wrong,
-and all four are exercised by the test suite.
+These are the things that silently produce wrong numbers if you get them wrong.
+Most were a bug here before they were a paragraph. All five are pinned by tests.
 
 **Domain estimation zeroes, it does not subset.** Influence contributions outside
 the domain are set to zero while the full stratum/PSU structure is retained. All
@@ -116,7 +117,7 @@ Dropping rows instead gives plausible-looking standard errors that are too small
 
 **Model residual df is `degf(design) + 1 - ncoef`**, not `n - p` and not the
 design df ([`survey/R/survey.R:1176`](https://github.com/cran/survey/blob/master/R/survey.R)).
-An 11-coefficient model on a 30-df design has **20** residual df. With 10,000
+A 12-coefficient model on a 30-df design has **19** residual df. With 10,000
 observations, using `n - p` gives essentially z-based intervals and turns every
 borderline result significant.
 
@@ -124,10 +125,18 @@ borderline result significant.
 the Rao-Scott correction only inside the p-value, not to the reported statistic
 (`surveychisq.R:122`). Reproduced deliberately so output matches.
 
+**The design effect carries a finite-population correction — on the SRS
+reference, not on the design variance.** R builds the denominator as
+`svyvar(x, design) * (N - n)/(N * n)`, which multiplies out to
+`vbar/(n - 1) * (1 - n/N)` with `N` the sum of weights. On NHANES that last
+factor is 0.99995 and moves `deff` from 3.46472 to 3.46488 — small enough that
+it survived an entire test suite at three-decimal tolerances, and large enough
+to matter whenever the sample is a real fraction of the population.
+
 **Degrees of freedom are subset-aware, but not missingness-aware.** An explicit
 `subset =` (or `domain =`) can leave a stratum with only one contributing PSU,
-which lowers the df and widens intervals -- in the NHANES 80+ subgroup, 58 PSUs
-instead of 60, so 28 df rather than 30. Rows dropped for *missingness* do not
+which lowers the df and widens intervals -- in the NHANES 80+ subgroup, 59 PSUs
+instead of 60, so 29 df rather than 30. Rows dropped for *missingness* do not
 lower it, because they never leave the design. This asymmetry is R's
 (`degf.survey.design2` counts units with nonzero weight), and reproducing it is
 what makes stratified output match. Note this affects only the reference
@@ -135,32 +144,56 @@ distribution: every PSU still enters the variance sum.
 
 ## Validation
 
-`] test` runs 307 assertions against R `survey` 4.5 reference values:
+`] test` runs 408 assertions against R `survey` 4.5 reference values, generated
+at full printed precision from a complete NHANES analysis:
 
 - design structure, weighted prevalence, design effect, effective sample size
-- weighted means and SEs for four continuous variables
-- all four sequential logistic models — every OR, CI bound, and p-value
+- weighted means and standard errors for four continuous variables
+- five logistic models — every OR, CI bound, and p-value — including a
+  listwise-deletion sensitivity fit
+- six multi-df Wald tests
 - 15 `svychisq` reference values across five tables and three statistic variants
 - four `svyttest` comparisons with confidence bounds
-- five interaction coefficients and six stratified subgroup models, including
-  the reduced-df case
+- nine interaction coefficients with their joint tests, and six stratified
+  subgroup models including the reduced-df and perfect-separation cases
 
-Beyond the unit tests, a complete NHANES analysis was ported script by script
-and checked against its R output: weighted Table 1, four sequential regression
-models, subgroup and interaction analysis, and cross-cycle trends. Every cell
-matched. That exercise is also what surfaced the subset-aware df bug above —
-the unit tests alone had not.
+CI covers Julia 1.9, LTS, and current, on Linux, Windows, and macOS.
+
+### What validating against real data actually caught
+
+Unit tests on synthetic data would have missed all of this. Each bug below
+passed a full green suite before the fixtures were regenerated from corrected
+source data at six decimal places instead of three:
+
+- **`degf` ignored subsets.** Only wrong when a subgroup leaves a stratum with
+  one contributing PSU — one stratified model in six.
+- **`deff` omitted the finite-population correction.** Off by a factor of
+  0.99995 on NHANES. Invisible at three decimals.
+- **The logit inverse link was unclamped.** Needs a factor level small enough
+  to be outcome-homogeneous before `mu` saturates and the information matrix
+  goes singular. The NHANES 80+ stratum has two such levels, at n = 2 apiece.
+
+The R pipeline the fixtures came from had its own bug, found the same way: a
+download step round-tripped the raw files through a translation layer and
+renumbered every categorical, which silently sent 1,408 non-Hispanic Asian
+adults to `NA` and relabelled another group under their name. Reimplementation
+is a decent bug-finding technique in both directions.
 
 ## Known gaps
 
-Two things a user is likely to reach for and not find, listed here rather than
-discovered the hard way:
+Things a user may reach for and not find, listed here rather than discovered
+the hard way:
 
 - **`svymean` does not take a categorical variable.** R's `svymean(~factor(x))`
   returns one row per level; here you need a 0/1 column per level and a
   `domain =` call. Workable, but verbose for building a Table 1.
 - **No `svyquantile`.** Weighted medians and IQRs are not available. Woodruff
   intervals are the missing piece.
+- **Perfect separation is not handled specially.** Coefficients for an
+  outcome-homogeneous level diverge and the fit reports `converged = false`,
+  exactly as in R. Estimates for the other terms remain usable, but if you want
+  finite estimates for the separated ones you need penalized likelihood
+  (Firth), which is not implemented here or in R's `survey`.
 
 ## License
 
