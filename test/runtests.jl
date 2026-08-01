@@ -110,3 +110,4 @@ des = SurveyDesign(df; strata = :SDMVSTRA, psu = :SDMVPSU, weights = :WTMEC4YR)
 end
 
 include("test_glm.jl")
+include("test_tests.jl")

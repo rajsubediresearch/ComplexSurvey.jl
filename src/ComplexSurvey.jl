@@ -16,13 +16,14 @@ module ComplexSurvey
 using DataFrames
 using LinearAlgebra
 using Statistics
-using StatsFuns: tdistinvcdf, tdistccdf, fdistccdf
+using StatsFuns: tdistinvcdf, tdistccdf, fdistccdf, chisqccdf
 
 # Extend the StatsAPI generics rather than defining same-named functions.
 # Without this, `using StatsBase` alongside this package makes every one of
 # these names ambiguous at the call site.
 import StatsAPI: coef, coefnames, coeftable, confint, nobs,
-                 stderror, vcov, dof, dof_residual, modelmatrix, response
+                 stderror, vcov, dof, dof_residual, modelmatrix, response,
+                 pvalue, HypothesisTest
 
 export
     # design
@@ -34,14 +35,18 @@ export
     # models
     svyglm, SurveyGLM, SurveyFamily, Binomial, Poisson, Gaussian,
     designmatrix, waldtest, WaldTest,
+    # hypothesis tests
+    svychisq, SurveyChisq, svyttest, SurveyTTest,
     # re-exported StatsAPI generics
     coef, coefnames, coeftable, confint, nobs,
-    stderror, vcov, dof, dof_residual, modelmatrix, response
+    stderror, vcov, dof, dof_residual, modelmatrix, response,
+    pvalue, HypothesisTest
 
 include("design.jl")
 include("variance.jl")
 include("estimates.jl")
 include("estimators.jl")
 include("glm.jl")
+include("tests.jl")
 
 end # module
