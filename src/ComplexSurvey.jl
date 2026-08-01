@@ -13,11 +13,13 @@ module ComplexSurvey
 using DataFrames
 using LinearAlgebra
 using Statistics
-using StatsFuns: tdistinvcdf
+using StatsFuns: tdistinvcdf, tdistcdf, fdistcdf
 
 export SurveyDesign, degf, nobs,
        svymean, svytotal, svyprop, svyby,
-       estimate, stderror, confint, deff
+       estimate, stderror, confint, deff,
+       svyglm, coeftable, coef, vcov, coefnames, waldtest,
+       Binomial, Poisson, Gaussian, modelmatrix
 
 # ---------------------------------------------------------------------
 # Design
@@ -304,5 +306,7 @@ function svyby(d::SurveyDesign, var::Symbol, by::Symbol; f = svymean)
     end
     DataFrame(rows)
 end
+
+include("glm.jl")
 
 end # module
