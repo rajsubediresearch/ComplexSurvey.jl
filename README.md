@@ -44,8 +44,8 @@ svymean(des, :htn)
 #   estimate: 0.508086   SE: 0.00898   95% CI: (0.489728, 0.526444)
 #   df: 30   n: 10739   deff: 3.4653
 
-# subpopulations: influence contributions are zeroed outside the domain,
-# rows are never dropped, so the design df does not shrink
+# subpopulations: influence contributions are zeroed outside the domain and
+# rows are never dropped, so every PSU still enters the variance sum
 svymean(des, :htn; domain = df.sex .== "Female")
 svyby(des, :htn, :race_eth)
 
@@ -62,6 +62,15 @@ waldtest(m, :race_eth)
 # tables and two-group means
 svychisq(des, :htn, :education)          # Rao-Scott second-order F (R's default)
 svyttest(des, :age, :htn)
+
+# effect modification: main effects are listed explicitly, the interaction
+# is a tuple. `[a, b, (a, b)]` is R's `a * b`.
+mi = svyglm(des, :htn, [:sodium_1000, :sex, (:sodium_1000, :sex), :age];
+            refs = Dict(:sex => "Male"))
+waldtest(mi, (:sodium_1000, :sex))       # joint test across all levels
+
+# a model within one subgroup -- the design is not rebuilt
+svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
 ```
 
 ## What's implemented
@@ -71,20 +80,20 @@ svyttest(des, :age, :htn)
 | `SurveyDesign` | stratified, single-stage, auto-nested PSUs |
 | `svymean`, `svytotal`, `svyprop` | with `domain =` subpopulation estimation |
 | `svyby` | estimates across levels of a grouping variable |
-| `svyglm` | Binomial (logit), Poisson (log), Gaussian (identity) |
-| `waldtest` | multi-df joint tests (`regTermTest` analogue) |
+| `svyglm` | Binomial (logit), Poisson (log), Gaussian (identity), interaction terms, `subset =` for stratified models |
+| `waldtest` | multi-df joint tests (`regTermTest` analogue), including joint tests of interactions |
 | `svychisq` | Rao-Scott `:F` and `:Chisq`, plus `:Wald` |
 | `svyttest` | design-based two-group mean comparison |
-| `deff`, `degf` | design effect, design degrees of freedom |
+| `deff`, `degf` | design effect, design df; `degf(des, mask)` for a subpopulation |
 
 Coefficient names follow R's convention (`sexFemale`, `race_ethNon-Hispanic Black`)
 so output can be diffed against `survey` line by line.
 
 ## Not implemented
 
-Two-phase and multiphase designs, calibration / raking / post-stratification,
+Quantiles, two-phase and multiphase designs, calibration / raking / post-stratification,
 PPS sampling without replacement, replicate-weight designs, survey-weighted Cox
-and Kaplan-Meier, ordinal regression, quantiles, small-area estimation,
+and Kaplan-Meier, ordinal regression, small-area estimation,
 dual-frame designs. Use R's `survey` (or call it through `RCall.jl`) for any of
 these.
 
@@ -92,10 +101,10 @@ Multistage designs are out of scope by construction: NHANES public-use files are
 single-stage, and the second stage contributes nothing to the variance under
 with-replacement sampling.
 
-## Three conventions worth knowing
+## Four conventions worth knowing
 
 These are the things that silently produce wrong numbers if you get them wrong,
-and all three are exercised by the test suite.
+and all four are exercised by the test suite.
 
 **Domain estimation zeroes, it does not subset.** Influence contributions outside
 the domain are set to zero while the full stratum/PSU structure is retained. All
@@ -112,18 +121,32 @@ borderline result significant.
 the Rao-Scott correction only inside the p-value, not to the reported statistic
 (`surveychisq.R:122`). Reproduced deliberately so output matches.
 
+**Degrees of freedom are subset-aware, but not missingness-aware.** An explicit
+`subset =` (or `domain =`) can leave a stratum with only one contributing PSU,
+which lowers the df and widens intervals -- in the NHANES 80+ subgroup, 58 PSUs
+instead of 60, so 28 df rather than 30. Rows dropped for *missingness* do not
+lower it, because they never leave the design. This asymmetry is R's
+(`degf.survey.design2` counts units with nonzero weight), and reproducing it is
+what makes stratified output match. Note this affects only the reference
+distribution: every PSU still enters the variance sum.
+
 ## Validation
 
-`] test` runs 233 assertions against R `survey` 4.5 reference values:
+`] test` runs 307 assertions against R `survey` 4.5 reference values:
 
 - design structure, weighted prevalence, design effect, effective sample size
 - weighted means and SEs for four continuous variables
 - all four sequential logistic models — every OR, CI bound, and p-value
 - 15 `svychisq` reference values across five tables and three statistic variants
 - four `svyttest` comparisons with confidence bounds
+- five interaction coefficients and six stratified subgroup models, including
+  the reduced-df case
 
-The R fixtures come from a full NHANES analysis pipeline (design → Table 1 → DAG
-→ regression → subgroup → trends).
+Beyond the unit tests, a complete NHANES analysis was ported script by script
+and checked against its R output: weighted Table 1, four sequential regression
+models, subgroup and interaction analysis, and cross-cycle trends. Every cell
+matched. That exercise is also what surfaced the subset-aware df bug above —
+the unit tests alone had not.
 
 ## License
 
