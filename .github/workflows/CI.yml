@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['*']
+  pull_request:
+
+# julia-actions/cache needs this to delete caches it created
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: Julia ${{ matrix.version }} - ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # '1.9' is the floor declared in Project.toml [compat]. It has never
+          # been verified locally -- this job is what makes that claim honest.
+          # If it fails, raise the compat bound rather than deleting the job.
+          - version: '1.9'
+            os: ubuntu-latest
+          - version: 'lts'
+            os: ubuntu-latest
+          - version: '1'
+            os: ubuntu-latest
+          # Windows is the primary development platform for this package
+          - version: '1'
+            os: windows-latest
+          - version: '1'
+            os: macOS-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: ${{ matrix.version }}
+      - uses: julia-actions/cache@v2
+      - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-runtest@v1
