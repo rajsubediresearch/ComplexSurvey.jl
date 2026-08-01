@@ -1,5 +1,7 @@
 # ComplexSurvey.jl
 
+[![CI](https://github.com/rajsubediresearch/ComplexSurvey.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/rajsubediresearch/ComplexSurvey.jl/actions/workflows/CI.yml)
+
 Design-based inference for complex survey samples in Julia, using **Taylor-series
 linearization** (influence functions) rather than replicate weights.
 
@@ -9,6 +11,8 @@ with-replacement, few PSUs per stratum, no finite population correction.
 Every estimator is validated coefficient-by-coefficient against R's
 [`survey`](https://cran.r-project.org/package=survey) package on pooled
 NHANES 2015–2018 (30 strata, 60 PSUs, 30 design df, n = 10,739).
+
+Tested on Julia 1.9, LTS, and current, across Linux, Windows, and macOS.
 
 ## Why this and not Survey.jl
 
@@ -91,11 +95,10 @@ so output can be diffed against `survey` line by line.
 
 ## Not implemented
 
-Quantiles, two-phase and multiphase designs, calibration / raking / post-stratification,
+Two-phase and multiphase designs, calibration / raking / post-stratification,
 PPS sampling without replacement, replicate-weight designs, survey-weighted Cox
-and Kaplan-Meier, ordinal regression, small-area estimation,
-dual-frame designs. Use R's `survey` (or call it through `RCall.jl`) for any of
-these.
+and Kaplan-Meier, ordinal regression, small-area estimation, dual-frame designs.
+Use R's `survey` (or call it through `RCall.jl`) for any of these.
 
 Multistage designs are out of scope by construction: NHANES public-use files are
 single-stage, and the second stage contributes nothing to the variance under
@@ -147,6 +150,17 @@ and checked against its R output: weighted Table 1, four sequential regression
 models, subgroup and interaction analysis, and cross-cycle trends. Every cell
 matched. That exercise is also what surfaced the subset-aware df bug above —
 the unit tests alone had not.
+
+## Known gaps
+
+Two things a user is likely to reach for and not find, listed here rather than
+discovered the hard way:
+
+- **`svymean` does not take a categorical variable.** R's `svymean(~factor(x))`
+  returns one row per level; here you need a 0/1 column per level and a
+  `domain =` call. Workable, but verbose for building a Table 1.
+- **No `svyquantile`.** Weighted medians and IQRs are not available. Woodruff
+  intervals are the missing piece.
 
 ## License
 
