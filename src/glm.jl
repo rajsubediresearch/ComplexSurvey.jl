@@ -47,52 +47,92 @@ effectname(::Gaussian) = "Coef"
 # ---------------------------------------------------------------------
 
 """
+    ModelTerm
+
+A model term is either a `Symbol` (a main effect) or a **tuple** of `Symbol`s
+(an interaction). `(:sodium_1000, :sex)` is R's `sodium_1000:sex`.
+
+Interactions must be tuples, not vectors: a vector already means "several
+terms" to `waldtest`, and allowing both would make `[:a, :b]` ambiguous.
+
+Main effects are NOT added automatically for an interaction -- list them.
+`[:sodium_1000, :sex, (:sodium_1000, :sex)]` is R's `sodium_1000 * sex`.
+"""
+const ModelTerm = Union{Symbol,Tuple{Vararg{Symbol}}}
+
+_termvars(t::Symbol) = (t,)
+_termvars(t) = Tuple(t)
+
+"Key used to group columns belonging to one term, e.g. `Symbol(\"sodium_1000:sex\")`."
+_termkey(t::Symbol) = t
+_termkey(t) = Symbol(join(string.(t), ":"))
+
+# columns contributed by a single variable: itself if numeric, dummies if not
+function _varcols(data::DataFrame, t::Symbol, refs)
+    v = data[!, t]
+    if eltype(skipmissing(v)) <: Real
+        return [(String(t), Float64[ismissing(x) ? 0.0 : Float64(x) for x in v])]
+    end
+    levs = sort(unique(skipmissing(v)))
+    ref = get(refs, t, first(levs))
+    ref in levs || error("reference level $(repr(ref)) not found in $t; levels are $levs")
+    return [(string(t, l), Float64[coalesce(x == l, false) ? 1.0 : 0.0 for x in v])
+            for l in levs if l != ref]
+end
+
+# columns contributed by a term: the elementwise product across its variables,
+# expanded over every combination of their dummy columns
+function _termcols(data::DataFrame, t, refs)
+    vars = _termvars(t)
+    acc = [("", ones(Float64, nrow(data)))]
+    for v in vars
+        blk = _varcols(data, v, refs)
+        acc = [(isempty(nm1) ? nm2 : string(nm1, ":", nm2), c1 .* c2)
+               for (nm1, c1) in acc for (nm2, c2) in blk]
+    end
+    return acc
+end
+
+"""
     designmatrix(data, terms; refs)
 
 Build a model matrix with an intercept. Numeric columns enter as-is;
-non-numeric columns are dummy-coded against a reference level (default:
-the first level in sort order, override with `refs`).
+non-numeric columns are dummy-coded against a reference level (default: the
+first level in sort order, override with `refs`). Interaction terms are
+tuples -- see [`ModelTerm`](@ref).
 
-Column names follow R's convention, e.g. `sexFemale`, so output can be
-compared against `survey::svyglm` line by line.
+Column names follow R's convention (`sexFemale`, `sodium_1000:sexFemale`),
+so output can be compared against `survey::svyglm` line by line.
 
-Returns `(X, names, termof)` where `termof[k]` is the source variable of
-column `k` -- needed by `waldtest` to group dummies belonging to one
-factor.
+Returns `(X, names, termof)` where `termof[k]` is the term that produced
+column `k` -- what `waldtest` groups on.
 """
-function designmatrix(data::DataFrame, terms::Vector{Symbol};
-                     refs::Dict{Symbol,<:Any} = Dict{Symbol,Any}())
-    n = nrow(data)
-    cols = Vector{Vector{Float64}}([ones(n)])
+function designmatrix(data::DataFrame, terms::AbstractVector;
+                      refs::Dict{Symbol,<:Any} = Dict{Symbol,Any}())
+    cols = Vector{Vector{Float64}}([ones(nrow(data))])
     nms = String["(Intercept)"]
     termof = Symbol[Symbol("(Intercept)")]
 
     for t in terms
-        v = data[!, t]
-        if eltype(skipmissing(v)) <: Real
-            push!(cols, Float64[ismissing(x) ? 0.0 : Float64(x) for x in v])
-            push!(nms, String(t))
-            push!(termof, t)
-        else
-            levs = sort(unique(skipmissing(v)))
-            ref = get(refs, t, first(levs))
-            ref in levs || error("reference level $(repr(ref)) not found in $t; levels are $levs")
-            for l in levs
-                l == ref && continue
-                push!(cols, Float64[coalesce(x == l, false) ? 1.0 : 0.0 for x in v])
-                push!(nms, string(t, l))
-                push!(termof, t)
-            end
+        t isa ModelTerm || error("model terms must be Symbols or tuples of Symbols, got $(repr(t))")
+        key = _termkey(t)
+        for (nm, c) in _termcols(data, t, refs)
+            push!(cols, c); push!(nms, nm); push!(termof, key)
         end
     end
     return reduce(hcat, cols), nms, termof
 end
 
-# rows usable for the model: complete on response and all predictors.
+# rows usable for the model: complete on response and every variable appearing
+# in any term (interaction terms contribute all their variables).
 # Named with a leading underscore: DataFrames also exports `completecases`.
-function _completecases(data::DataFrame, y::Symbol, terms::Vector{Symbol})
+function _completecases(data::DataFrame, y::Symbol, terms::AbstractVector)
+    vars = Symbol[y]
+    for t in terms
+        append!(vars, _termvars(t))
+    end
     keep = trues(nrow(data))
-    for c in vcat(y, terms)
+    for c in unique(vars)
         col = data[!, c]
         @inbounds for i in eachindex(keep)
             keep[i] &= !ismissing(col[i])
@@ -181,27 +221,53 @@ end
 # ---------------------------------------------------------------------
 
 """
-    svyglm(des, y, terms; family = Binomial(), refs = Dict(), maxiter = 50)
+    svyglm(des, y, terms; family = Binomial(), refs = Dict(), subset = nothing)
 
 Survey-weighted GLM. Rows with missing values on any model variable are
 excluded by zeroing their weight and influence contribution -- never by
 dropping them -- so the stratum/PSU structure, and hence the design df,
 is preserved.
 
+`subset` is a Bool vector over all rows of the design, for fitting within a
+subpopulation (a stratified or subgroup model). Contributions outside it are
+zeroed; the design is not rebuilt. Filtering the data frame and constructing a
+new `SurveyDesign` instead would drop whole PSUs from the variance calculation
+and understate the standard errors.
+
+A subset DOES reduce the degrees of freedom when it leaves some stratum with
+only one contributing PSU -- see [`degf`](@ref). Rows dropped for missingness
+do not, matching R, where they never leave the design object. If you want
+missingness to count too (R's `subset(des, complete.cases(...))` idiom), pass
+the complete-case mask as part of `subset`.
+
 # Example
 ```julia
 m = svyglm(des, :htn, [:sodium_1000, :age, :sex, :race_eth];
            refs = Dict(:sex => "Male", :race_eth => "Mexican American"))
 coeftable(m)
+
+# effect modification: main effects listed explicitly, interaction as a tuple
+mi = svyglm(des, :htn, [:sodium_1000, :sex, (:sodium_1000, :sex), :age];
+            refs = Dict(:sex => "Male"))
+waldtest(mi, (:sodium_1000, :sex))
+
+# a model within one subgroup
+mf = svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
 ```
 """
-function svyglm(des::SurveyDesign, y::Symbol, terms::Vector{Symbol};
+function svyglm(des::SurveyDesign, y::Symbol, terms::AbstractVector;
                 family::SurveyFamily = Binomial(),
                 refs::Dict{Symbol,<:Any} = Dict{Symbol,Any}(),
+                subset = nothing,
                 maxiter::Int = 50, tol::Real = 1e-10)
 
     data = des.data
     keep = _completecases(data, y, terms)
+    if subset !== nothing
+        length(subset) == nobs(des) || throw(DimensionMismatch(
+            "subset has length $(length(subset)), design has $(nobs(des))"))
+        keep = keep .& coalesce.(subset, false)
+    end
     n = count(keep)
     n > 0 || error("no complete cases for this model")
 
@@ -255,7 +321,7 @@ function svyglm(des::SurveyDesign, y::Symbol, terms::Vector{Symbol};
     V = (V .+ V') ./ 2                  # enforce symmetry against roundoff
     se = sqrt.(max.(diag(V), 0.0))
 
-    dfd = degf(des)
+    dfd = subset === nothing ? degf(des) : degf(des, subset)
     dfres = dfd + 1 - p                 # R survey convention
     dfres > 0 || @warn "residual df is $dfres; model has more coefficients than the design supports"
 
@@ -281,21 +347,36 @@ end
 
 """
     waldtest(m, term)
+    waldtest(m, [term1, term2, ...])
 
-Joint test that all coefficients belonging to `term` are zero -- the test
+Joint test that all coefficients belonging to the given term(s) are zero -- the test
 you need for a multi-level factor like race/ethnicity, where individual
 dummy p-values do not answer "does this variable matter?".
 
 Uses the F form, `F = (b' V^-1 b) / df1` on `(df1, residual df)`, matching
-`survey::regTermTest(..., method = "Wald")` with `df = degf(design)`.
+`survey::regTermTest(..., method = "Wald")`. R's default denominator df for an
+`svyglm` is the model's RESIDUAL df, not the design df -- see the assignment of
+`model.df.residual` in survey's `regtest.R`. So a 15-coefficient model on a
+30-df design tests on 16 df, not 30. Single-df tests here reproduce `t^2` from
+`coeftable` exactly, which is the cheapest way to confirm this is wired up
+correctly.
+
+For an interaction, pass the tuple: `waldtest(m, (:sodium_1000, :race_eth))`
+gives the joint test of effect modification across all levels -- the test that
+answers "does the association differ by race?", which individual interaction
+p-values do not.
 """
-function waldtest(m::SurveyGLM, term::Symbol)
-    idx = findall(==(term), m.termof)
-    isempty(idx) && error("term $term not in model; terms are $(unique(m.termof))")
+waldtest(m::SurveyGLM, term) = waldtest(m, [term])
+
+function waldtest(m::SurveyGLM, terms::AbstractVector)
+    keys = [_termkey(t) for t in terms]
+    idx = findall(k -> k in keys, m.termof)
+    isempty(idx) && error("term(s) $(keys) not in model; model terms are $(unique(m.termof))")
     b = m.coef[idx]
     V = m.vcov[idx, idx]
     df1 = length(idx)
     F = (b' * (Symmetric(V) \ b)) / df1
-    p = fdistccdf(df1, m.df, F)
-    WaldTest(term, F, df1, m.df, p)
+    p = fdistccdf(float(df1), float(m.df), F)
+    label = length(keys) == 1 ? keys[1] : Symbol(join(string.(keys), " + "))
+    WaldTest(label, F, df1, m.df, p)
 end

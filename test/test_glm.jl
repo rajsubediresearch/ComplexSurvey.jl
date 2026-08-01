@@ -23,9 +23,6 @@ REFS = Dict{Symbol,Any}(
     :phys_active   => "Inactive",
 )
 
-# convenience: pull one row of the coefficient table by term name
-row(m, term) = coeftable(m)[findfirst(==(term), coefnames(m)), :]
-
 @testset "svyglm" begin
 
     @testset "Model 1: unadjusted" begin

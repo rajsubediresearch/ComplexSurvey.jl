@@ -69,6 +69,35 @@ degf(d::SurveyDesign) = d.npsu - d.nstrata
 
 dof(d::SurveyDesign) = degf(d)
 
+"""
+    degf(d, mask)
+
+Design df restricted to a subpopulation: PSUs contributing at least one row
+under `mask`, minus strata doing likewise.
+
+This matters when a subgroup is small enough that some stratum contributes
+only one PSU -- the df drops and confidence intervals widen. It is *not* the
+same as rebuilding the design from filtered data: the variance calculation
+still counts every PSU in each stratum (see `vcov_influence`); only the
+reference distribution changes.
+
+Mirrors R's `degf.survey.design2`, which counts units with nonzero sampling
+weight. Note the asymmetry this implies, and which R also has: an explicit
+subset reduces the df, but rows dropped for missingness inside a model fit
+do not, because they never leave the design.
+"""
+function degf(d::SurveyDesign, mask::AbstractVector)
+    length(mask) == nobs(d) || throw(DimensionMismatch(
+        "mask has length $(length(mask)), design has $(nobs(d))"))
+    psus = Set{Int}(); strata = Set{Int}()
+    @inbounds for i in eachindex(mask)
+        if coalesce(mask[i], false)
+            push!(psus, d.psu[i]); push!(strata, d.strata[i])
+        end
+    end
+    return length(psus) - length(strata)
+end
+
 function Base.show(io::IO, d::SurveyDesign)
     println(io, "SurveyDesign")
     println(io, "  observations: ", nobs(d))

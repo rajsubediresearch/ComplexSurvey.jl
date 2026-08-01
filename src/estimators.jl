@@ -46,7 +46,8 @@ function svymean(d::SurveyDesign, var::Symbol; domain = nothing)
     srsvar = vbar / (n - 1)
     se = sqrt(V[1, 1])
 
-    SurveyEstimate("svymean($var)", mu, se, degf(d), n, se^2 / srsvar)
+    dfd = domain === nothing ? degf(d) : degf(d, domain)
+    SurveyEstimate("svymean($var)", mu, se, dfd, n, se^2 / srsvar)
 end
 
 """
@@ -73,7 +74,8 @@ function svytotal(d::SurveyDesign, var::Symbol; domain = nothing)
     srsvar = W^2 * vbar / (n - 1)
     se = sqrt(V[1, 1])
 
-    SurveyEstimate("svytotal($var)", tot, se, degf(d), n, se^2 / srsvar)
+    dfd = domain === nothing ? degf(d) : degf(d, domain)
+    SurveyEstimate("svytotal($var)", tot, se, dfd, n, se^2 / srsvar)
 end
 
 """

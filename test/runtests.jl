@@ -13,6 +13,12 @@ df.WTMEC4YR = df.WTMEC2YR ./ 2
 
 des = SurveyDesign(df; strata = :SDMVSTRA, psu = :SDMVPSU, weights = :WTMEC4YR)
 
+# Shared helper: pull one row of a coefficient table by term name.
+# Defined once here rather than in each test file -- every test file is
+# included into Main, so a second definition silently overwrites the first
+# and Julia warns about it.
+row(m, term) = coeftable(m)[findfirst(==(term), coefnames(m)), :]
+
 @testset "ComplexSurvey" begin
 
     @testset "design structure" begin
@@ -111,3 +117,4 @@ end
 
 include("test_glm.jl")
 include("test_tests.jl")
+include("test_interactions.jl")
