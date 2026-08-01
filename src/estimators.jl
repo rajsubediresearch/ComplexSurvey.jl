@@ -20,6 +20,33 @@ end
 _numeric(y) = Float64[ismissing(v) ? 0.0 : Float64(v) for v in y]
 
 """
+    _srsvar(vbar, n, W)
+
+Reference variance of a simple random sample of the same size, used as the
+denominator of the design effect.
+
+Mirrors R exactly. `survey` builds this from `svyvar(x, design) * (N - n)/(N*n)`
+where `svyvar` carries Kish's `n/(n-1)` divisor and `N` is the sum of weights;
+multiplied out that is
+
+    vbar/(n - 1) * (1 - n/N)
+
+The `(1 - n/N)` term is a finite-population correction on the SRS reference,
+NOT on the design variance. For NHANES it is 0.99995 and invisible, but it is
+the difference between deff 3.46472 and R's 3.46488 — and in a survey where the
+sample is a real fraction of the population it matters. Omitting it makes every
+design effect slightly too small.
+
+Returns NaN when the weights do not sum to at least the sample size, which
+means they are not scaled to a population; R warns and returns NA there.
+"""
+function _srsvar(vbar::Real, n::Integer, W::Real)
+    n > 1 || return NaN
+    W > n || return NaN
+    return (vbar / (n - 1)) * (1 - n / W)
+end
+
+"""
     svymean(d, var; domain = nothing)
 
 Design-weighted mean (or proportion, for a 0/1 variable).
@@ -43,7 +70,7 @@ function svymean(d::SurveyDesign, var::Symbol; domain = nothing)
 
     n = count(keep)
     vbar = sum(w .* dv .* (yv .- mu) .^ 2) / W       # design-weighted variance
-    srsvar = vbar / (n - 1)
+    srsvar = _srsvar(vbar, n, W)
     se = sqrt(V[1, 1])
 
     dfd = domain === nothing ? degf(d) : degf(d, domain)
@@ -71,7 +98,7 @@ function svytotal(d::SurveyDesign, var::Symbol; domain = nothing)
     W = sum(w .* dv)
     mu = tot / W
     vbar = sum(w .* dv .* (yv .- mu) .^ 2) / W
-    srsvar = W^2 * vbar / (n - 1)
+    srsvar = W^2 * _srsvar(vbar, n, W)
     se = sqrt(V[1, 1])
 
     dfd = domain === nothing ? degf(d) : degf(d, domain)

@@ -24,8 +24,27 @@ struct Binomial <: SurveyFamily end   # logit link
 struct Poisson  <: SurveyFamily end   # log link
 struct Gaussian <: SurveyFamily end   # identity link
 
-linkinv(::Binomial, eta) = 1 / (1 + exp(-eta))
-linkinv(::Poisson,  eta) = exp(eta)
+# R's C_logit_linkinv, reproduced exactly (THRESH = 30 in R's family.c).
+#
+# Without the clamp, mu reaches exactly 1.0 in Float64 once eta > ~37, the IRLS
+# weight mu*(1-mu) underflows to zero, and the information matrix goes singular.
+# That is what perfect separation does: a factor level whose every observation
+# shares one outcome drives its coefficient to infinity. It is not rare -- the
+# NHANES 80+ stratum has two race levels with n = 2 apiece, one all cases and
+# one all non-cases, and R fits it without complaint precisely because of this
+# clamp. The separated coefficients still diverge (|b| grows without bound),
+# but they no longer take the rest of the model down with them, and the
+# coefficients of interest are unaffected.
+const _LOGIT_THRESH = 30.0
+
+function linkinv(::Binomial, eta)
+    tmp = eta < -_LOGIT_THRESH ? eps(Float64) :
+          (eta >  _LOGIT_THRESH ? inv(eps(Float64)) : exp(eta))
+    return tmp / (1 + tmp)
+end
+
+# R's log linkinv is likewise floored away from zero
+linkinv(::Poisson,  eta) = max(exp(eta), eps(Float64))
 linkinv(::Gaussian, eta) = eta
 
 # variance function v(mu)
@@ -113,9 +132,20 @@ function designmatrix(data::DataFrame, terms::AbstractVector;
     nms = String["(Intercept)"]
     termof = Symbol[Symbol("(Intercept)")]
 
+    seen = Set{Symbol}()
     for t in terms
         t isa ModelTerm || error("model terms must be Symbols or tuples of Symbols, got $(repr(t))")
         key = _termkey(t)
+        # A repeated term yields duplicate columns, a rank-deficient design
+        # matrix, and a SingularException from deep inside IRLS that says
+        # nothing about the cause. R never surfaces this because its formula
+        # machinery collapses `y ~ x + x`; we have no formula layer, so catch
+        # it here. Easy to hit when building a covariate list programmatically:
+        # `[:x; setdiff(covs, [:g])]` duplicates :x if :x is still in `covs`.
+        key in seen && error("term $(repr(key)) appears more than once in the " *
+                             "model; duplicate terms make the design matrix " *
+                             "rank deficient")
+        push!(seen, key)
         for (nm, c) in _termcols(data, t, refs)
             push!(cols, c); push!(nms, nm); push!(termof, key)
         end
@@ -259,7 +289,7 @@ function svyglm(des::SurveyDesign, y::Symbol, terms::AbstractVector;
                 family::SurveyFamily = Binomial(),
                 refs::Dict{Symbol,<:Any} = Dict{Symbol,Any}(),
                 subset = nothing,
-                maxiter::Int = 50, tol::Real = 1e-10)
+                maxiter::Int = 25, tol::Real = 1e-10)  # 25 = R glm.fit default
 
     data = des.data
     keep = _completecases(data, y, terms)
@@ -296,8 +326,15 @@ function svyglm(des::SurveyDesign, y::Symbol, terms::AbstractVector;
             Wv[i] = w[i] * varfun(family, mu[i])
         end
         A = X' * (Wv .* X)
-        s = X' * (w .* (yv .- mu))
-        step = Symmetric(A) \ s
+        sc = X' * (w .* (yv .- mu))
+        step = try
+            Symmetric(A) \ sc
+        catch err
+            err isa LinearAlgebra.SingularException || rethrow()
+            error("information matrix is singular at IRLS iteration $it. " *
+                  "Usual cause is a collinear or constant column; check for a " *
+                  "factor level with no observations in this subset.")
+        end
         b .+= step
         if maximum(abs, step) < tol
             converged = true
