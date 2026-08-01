@@ -1,7 +1,7 @@
 name = "ComplexSurvey"
 uuid = "39ad1b59-4aec-4364-80b1-b0c20592df2d"
 authors = ["Raj Subedi"]
-version = "0.1.0-DEV"
+version = "0.3.0"
 
 [deps]
 DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
@@ -12,6 +12,8 @@ StatsFuns = "4c63d2b9-4356-54db-8cca-17b64c39e42c"
 
 [compat]
 DataFrames = "1"
+LinearAlgebra = "1"
+Statistics = "1"
 StatsAPI = "1.6"
 StatsFuns = "1"
 julia = "1.9"
