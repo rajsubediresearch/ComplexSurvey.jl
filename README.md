@@ -29,7 +29,38 @@ closed-form influence function, which this package cannot. Pick accordingly.
 ## Install
 
 ```julia
-] add https://github.com/rajsubediresearch/ComplexSurvey.jl
+] add ComplexSurvey
+```
+
+For analysis work, activate a project directory rather than installing
+globally, and commit the resulting `Manifest.toml`:
+
+```julia
+] activate .
+] add ComplexSurvey
+```
+
+The Manifest pins exact versions of every transitive dependency, so the same
+analysis resolves to the same code years later. Julia has no global library in
+the R sense — this is how reproducibility is done here.
+
+## Reading the data in
+
+This package takes a `DataFrame` and knows nothing about file formats. NHANES
+ships SAS transport files; [ReadStatTables.jl](https://github.com/junyuan-chen/ReadStatTables.jl)
+reads them, including the XPORT V8 files CDC currently serves:
+
+```julia
+using ReadStatTables, DataFrames
+demo = DataFrame(readstat("DEMO_J.xpt"))
+```
+
+Download them straight from CDC rather than through a helper that translates
+coded values — a round trip through a translation layer can renumber every
+categorical and silently destroy the codebook mapping:
+
+```
+https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2017/DataFiles/DEMO_J.xpt
 ```
 
 ## Usage
