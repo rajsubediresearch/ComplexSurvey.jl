@@ -1,7 +1,7 @@
 # ComplexSurvey.jl
 
 [![CI](https://github.com/rajsubediresearch/ComplexSurvey.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/rajsubediresearch/ComplexSurvey.jl/actions/workflows/CI.yml)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.21792820.svg)](https://doi.org/10.5281/zenodo.21792820)
+[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.21792820-blue)](https://doi.org/10.5281/zenodo.21792820)
 [![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/rajsubediresearch/ComplexSurvey.jl/blob/main/examples/ComplexSurvey_Colab.ipynb)
 
 Design-based inference for complex survey samples in Julia, using **Taylor-series
@@ -106,6 +106,15 @@ coeftable(m)                             # OR, 95% CI, SE, t, p
 # at four separate dummy p-values
 waldtest(m, :race_eth)
 
+# a categorical: one row per level, with the full covariance matrix, so a
+# later contrast between two levels has the off-diagonal terms it needs
+svymean(des, :race_eth)
+DataFrame(svymean(des, :education))
+
+# quantiles with Woodruff intervals
+svyquantile(des, :age, [0.25, 0.5, 0.75])
+svymedian(des, :bmi; domain = df.sex .== "Female")
+
 # tables and two-group means
 svychisq(des, :htn, :education)          # Rao-Scott second-order F (R's default)
 svyttest(des, :age, :htn)
@@ -126,6 +135,8 @@ svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
 |---|---|
 | `SurveyDesign` | stratified, single-stage, auto-nested PSUs |
 | `svymean`, `svytotal`, `svyprop` | with `domain =` subpopulation estimation |
+| `svymean` on a categorical | one row per level plus their joint covariance |
+| `svyquantile`, `svymedian` | Woodruff intervals, R's default quantile rule |
 | `svyby` | estimates across levels of a grouping variable |
 | `svyglm` | Binomial (logit), Poisson (log), Gaussian (identity), interaction terms, `subset =` for stratified models |
 | link functions | clamped exactly as R clamps them, so perfect separation degrades the way it does in R rather than crashing |
@@ -187,7 +198,7 @@ distribution: every PSU still enters the variance sum.
 
 ## Validation
 
-`] test` runs 408 assertions against R `survey` 4.5 reference values, generated
+`] test` runs 602 assertions against R `survey` 4.5 reference values, generated
 at full printed precision from a complete NHANES analysis:
 
 - design structure, weighted prevalence, design effect, effective sample size
@@ -199,6 +210,10 @@ at full printed precision from a complete NHANES analysis:
 - four `svyttest` comparisons with confidence bounds
 - nine interaction coefficients with their joint tests, and six stratified
   subgroup models including the reduced-df and perfect-separation cases
+- every level of nine categorical variables, checked against R's covariance
+  matrix off-diagonals as well as its standard errors
+- 23 quantile estimates with their Woodruff intervals, including the
+  degenerate cases where top-coding collapses the interval to zero width
 
 CI covers Julia 1.9, LTS, and current, on Linux, Windows, and macOS.
 
@@ -227,11 +242,12 @@ is a decent bug-finding technique in both directions.
 Things a user may reach for and not find, listed here rather than discovered
 the hard way:
 
-- **`svymean` does not take a categorical variable.** R's `svymean(~factor(x))`
-  returns one row per level; here you need a 0/1 column per level and a
-  `domain =` call. Workable, but verbose for building a Table 1.
-- **No `svyquantile`.** Weighted medians and IQRs are not available. Woodruff
-  intervals are the missing piece.
+- **`svyquantile` implements one quantile rule and one interval type.** R offers
+  twelve rules (`qrule`) and five interval types; this matches its defaults,
+  `qrule = "math"` and `interval.type = "mean"`, and nothing else. Matching one
+  pair exactly seemed worth more than approximating twelve. Note also that R
+  rewrote `svyquantile` in `survey` 4.1 — estimates published before 2021 used
+  what is now `oldsvyquantile` and will not match.
 - **Perfect separation is not handled specially.** Coefficients for an
   outcome-homogeneous level diverge and the fit reports `converged = false`,
   exactly as in R. Estimates for the other terms remain usable, but if you want
@@ -245,7 +261,7 @@ resolves to the latest release, which is what you want for a general
 reference.
 
 To cite the exact code behind a specific analysis, use that release's own DOI
-instead. For v0.3.0: `10.5281/zenodo.21792821`.
+instead — Zenodo mints one per release and shows it on that release's record.
 
 ## License
 

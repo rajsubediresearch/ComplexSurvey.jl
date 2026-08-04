@@ -16,7 +16,7 @@ authors:
     affiliation: "School of Public Health, Georgia State University"
 repository-code: "https://github.com/rajsubediresearch/ComplexSurvey.jl"
 license: MIT
-version: 0.3.0
+version: 0.3.1
 date-released: "2026-08-04"
 keywords:
   - survey statistics
@@ -28,7 +28,7 @@ keywords:
 identifiers:
   - type: doi
     value: 10.5281/zenodo.21792820
-    description: Concept DOI — always resolves to the latest release
-  - type: doi
-    value: 10.5281/zenodo.21792821
-    description: DOI for version 0.3.0
+    description: >-
+      Concept DOI — always resolves to the latest release. Each release also
+      gets its own DOI, shown on that release's Zenodo record; use that one
+      when citing the exact code behind a specific analysis.

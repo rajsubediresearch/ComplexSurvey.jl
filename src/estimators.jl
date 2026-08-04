@@ -55,6 +55,11 @@ Design-weighted mean (or proportion, for a 0/1 variable).
 """
 function svymean(d::SurveyDesign, var::Symbol; domain = nothing)
     y = d.data[!, var]
+    # A non-numeric column means "one estimate per level" -- R's
+    # svymean(~factor(x), design). Dispatching on the data rather than making
+    # the user call a differently-named function keeps Table 1 code uniform.
+    eltype(skipmissing(y)) <: Real ||
+        return svymean_categorical(d, var; domain = domain)
     keep = _mask(d, y, domain)
     yv = _numeric(y)
     dv = Float64.(keep)

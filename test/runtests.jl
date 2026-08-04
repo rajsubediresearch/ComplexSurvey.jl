@@ -158,3 +158,4 @@ end
 include("test_glm.jl")
 include("test_tests.jl")
 include("test_interactions.jl")
+include("test_categorical_quantile.jl")

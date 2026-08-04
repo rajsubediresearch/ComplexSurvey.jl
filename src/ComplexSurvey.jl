@@ -32,6 +32,7 @@ export
     SurveyEstimate, estimate, deff,
     # estimators
     svymean, svytotal, svyprop, svyby,
+    SurveyEstimates, svyquantile, svymedian, SurveyQuantiles,
     # models
     svyglm, SurveyGLM, SurveyFamily, Binomial, Poisson, Gaussian,
     designmatrix, waldtest, WaldTest,
@@ -46,6 +47,8 @@ include("design.jl")
 include("variance.jl")
 include("estimates.jl")
 include("estimators.jl")
+include("categorical.jl")
+include("quantiles.jl")
 include("glm.jl")
 include("tests.jl")
 
