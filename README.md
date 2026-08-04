@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/rajsubediresearch/ComplexSurvey.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/rajsubediresearch/ComplexSurvey.jl/actions/workflows/CI.yml)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.21792820.svg)](https://doi.org/10.5281/zenodo.21792820)
+[![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/rajsubediresearch/ComplexSurvey.jl/blob/main/examples/ComplexSurvey_Colab.ipynb)
 
 Design-based inference for complex survey samples in Julia, using **Taylor-series
 linearization** (influence functions) rather than replicate weights.
@@ -44,6 +45,16 @@ globally, and commit the resulting `Manifest.toml`:
 The Manifest pins exact versions of every transitive dependency, so the same
 analysis resolves to the same code years later. Julia has no global library in
 the R sense — this is how reproducibility is done here.
+
+## Try it without installing anything
+
+The [Colab notebook](https://colab.research.google.com/github/rajsubediresearch/ComplexSurvey.jl/blob/main/examples/ComplexSurvey_Colab.ipynb)
+(`examples/ComplexSurvey_Colab.ipynb`) runs the whole API on real NHANES data
+in a browser — design, prevalence with the design effect, domain estimation,
+regression, joint tests, chi-square and t-tests — and ends by checking its own
+output against R `survey` reference values.
+
+Switch the runtime to Julia first: `Runtime` → `Change runtime type` → **Julia**.
 
 ## Reading the data in
 
