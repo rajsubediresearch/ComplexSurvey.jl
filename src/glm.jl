@@ -118,7 +118,8 @@ end
 Build a model matrix with an intercept. Numeric columns enter as-is;
 non-numeric columns are dummy-coded against a reference level (default: the
 first level in sort order, override with `refs`). Interaction terms are
-tuples -- see [`ModelTerm`](@ref).
+tuples -- see [`ModelTerm`](@ref). Set `intercept = false` for models that
+do not have one (Cox).
 
 Column names follow R's convention (`sexFemale`, `sodium_1000:sexFemale`),
 so output can be compared against `survey::svyglm` line by line.
@@ -127,10 +128,13 @@ Returns `(X, names, termof)` where `termof[k]` is the term that produced
 column `k` -- what `waldtest` groups on.
 """
 function designmatrix(data::DataFrame, terms::AbstractVector;
-                      refs::Dict{Symbol,<:Any} = Dict{Symbol,Any}())
-    cols = Vector{Vector{Float64}}([ones(nrow(data))])
-    nms = String["(Intercept)"]
-    termof = Symbol[Symbol("(Intercept)")]
+                      refs::Dict{Symbol,<:Any} = Dict{Symbol,Any}(),
+                      intercept::Bool = true)
+    # Cox models have no intercept: it cancels out of the partial likelihood,
+    # since the baseline hazard is left unspecified.
+    cols   = intercept ? Vector{Vector{Float64}}([ones(nrow(data))]) : Vector{Vector{Float64}}()
+    nms    = intercept ? String["(Intercept)"] : String[]
+    termof = intercept ? Symbol[Symbol("(Intercept)")] : Symbol[]
 
     seen = Set{Symbol}()
     for t in terms

@@ -1,7 +1,7 @@
 name = "ComplexSurvey"
 uuid = "39ad1b59-4aec-4364-80b1-b0c20592df2d"
 authors = ["Raj Subedi"]
-version = "0.3.1"
+version = "0.3.2"
 
 [deps]
 DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"

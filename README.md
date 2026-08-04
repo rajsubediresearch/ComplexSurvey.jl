@@ -115,6 +115,12 @@ DataFrame(svymean(des, :education))
 svyquantile(des, :age, [0.25, 0.5, 0.75])
 svymedian(des, :bmi; domain = df.sex .== "Female")
 
+# Cox proportional hazards, with design-based standard errors
+mc = svycoxph(des, :time, :event, [:age, :sex, :race_eth];
+              refs = Dict(:sex => "Male", :race_eth => "Mexican American"))
+coeftable(mc)                            # coef, HR, CI, z, p
+waldtest(mc, :race_eth)                  # joint test across all levels
+
 # tables and two-group means
 svychisq(des, :htn, :education)          # Rao-Scott second-order F (R's default)
 svyttest(des, :age, :htn)
@@ -140,7 +146,8 @@ svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
 | `svyby` | estimates across levels of a grouping variable |
 | `svyglm` | Binomial (logit), Poisson (log), Gaussian (identity), interaction terms, `subset =` for stratified models |
 | link functions | clamped exactly as R clamps them, so perfect separation degrades the way it does in R rather than crashing |
-| `waldtest` | multi-df joint tests (`regTermTest` analogue), including joint tests of interactions |
+| `svycoxph` | Cox proportional hazards, Efron (default) and Breslow ties |
+| `waldtest` | multi-df joint tests (`regTermTest` analogue), including joint tests of interactions and Cox terms |
 | `svychisq` | Rao-Scott `:F` and `:Chisq`, plus `:Wald` |
 | `svyttest` | design-based two-group mean comparison |
 | `deff`, `degf` | design effect, design df; `degf(des, mask)` for a subpopulation |
@@ -151,18 +158,19 @@ so output can be diffed against `survey` line by line.
 ## Not implemented
 
 Two-phase and multiphase designs, calibration / raking / post-stratification,
-PPS sampling without replacement, replicate-weight designs, survey-weighted Cox
-and Kaplan-Meier, ordinal regression, small-area estimation, dual-frame designs.
+PPS sampling without replacement, replicate-weight designs, survey-weighted
+Kaplan-Meier (`svykm`), ordinal regression (`svyolr`), small-area estimation,
+dual-frame designs.
 Use R's `survey` (or call it through `RCall.jl`) for any of these.
 
 Multistage designs are out of scope by construction: NHANES public-use files are
 single-stage, and the second stage contributes nothing to the variance under
 with-replacement sampling.
 
-## Five conventions worth knowing
+## Six conventions worth knowing
 
 These are the things that silently produce wrong numbers if you get them wrong.
-Most were a bug here before they were a paragraph. All five are pinned by tests.
+Most were a bug here before they were a paragraph. All six are pinned by tests.
 
 **Domain estimation zeroes, it does not subset.** Influence contributions outside
 the domain are set to zero while the full stratum/PSU structure is retained. All
@@ -187,6 +195,15 @@ factor is 0.99995 and moves `deff` from 3.46472 to 3.46488 — small enough that
 it survived an entire test suite at three-decimal tolerances, and large enough
 to matter whenever the sample is a real fraction of the population.
 
+**Weights alone do not give correct Cox standard errors.** `svycoxph` fits the
+weighted partial likelihood, then computes the variance from the weighted dfbeta
+residuals through the design. Fitting `coxph` with survey weights and stopping
+there gives the right point estimate and the wrong standard error — and how
+wrong varies per coefficient. On NHANES linked mortality the model-based SE for
+`age` is 0.0054 against a design-based 0.0083, while for `sex` the two agree to
+two digits. `naive_vcov(m)` exposes the model-based version for exactly that
+comparison; it is not for reporting.
+
 **Degrees of freedom are subset-aware, but not missingness-aware.** An explicit
 `subset =` (or `domain =`) can leave a stratum with only one contributing PSU,
 which lowers the df and widens intervals -- in the NHANES 80+ subgroup, 59 PSUs
@@ -198,7 +215,7 @@ distribution: every PSU still enters the variance sum.
 
 ## Validation
 
-`] test` runs 602 assertions against R `survey` 4.5 reference values, generated
+`] test` runs 697 assertions against R `survey` 4.5 reference values, generated
 at full printed precision from a complete NHANES analysis:
 
 - design structure, weighted prevalence, design effect, effective sample size
@@ -214,6 +231,9 @@ at full printed precision from a complete NHANES analysis:
   matrix off-diagonals as well as its standard errors
 - 23 quantile estimates with their Woodruff intervals, including the
   degenerate cases where top-coding collapses the interval to zero width
+- four Cox models under both tie methods, against R's coefficients, its
+  design-based standard errors, and its model-based ones — the last of these
+  isolates the survival fit from the design variance layered on top
 
 CI covers Julia 1.9, LTS, and current, on Linux, Windows, and macOS.
 

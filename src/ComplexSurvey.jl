@@ -16,7 +16,8 @@ module ComplexSurvey
 using DataFrames
 using LinearAlgebra
 using Statistics
-using StatsFuns: tdistinvcdf, tdistccdf, fdistccdf, chisqccdf
+using StatsFuns: tdistinvcdf, tdistccdf, fdistccdf, chisqccdf,
+                 norminvcdf, normccdf
 
 # Extend the StatsAPI generics rather than defining same-named functions.
 # Without this, `using StatsBase` alongside this package makes every one of
@@ -36,6 +37,7 @@ export
     # models
     svyglm, SurveyGLM, SurveyFamily, Binomial, Poisson, Gaussian,
     designmatrix, waldtest, WaldTest,
+    svycoxph, SurveyCoxPH, naive_vcov,
     # hypothesis tests
     svychisq, SurveyChisq, svyttest, SurveyTTest,
     # re-exported StatsAPI generics
@@ -50,6 +52,7 @@ include("estimators.jl")
 include("categorical.jl")
 include("quantiles.jl")
 include("glm.jl")
+include("cox.jl")
 include("tests.jl")
 
 end # module
