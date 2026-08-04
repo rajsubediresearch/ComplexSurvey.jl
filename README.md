@@ -1,6 +1,7 @@
 # ComplexSurvey.jl
 
 [![CI](https://github.com/rajsubediresearch/ComplexSurvey.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/rajsubediresearch/ComplexSurvey.jl/actions/workflows/CI.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.21792820.svg)](https://doi.org/10.5281/zenodo.21792820)
 
 Design-based inference for complex survey samples in Julia, using **Taylor-series
 linearization** (influence functions) rather than replicate weights.
@@ -225,6 +226,15 @@ the hard way:
   exactly as in R. Estimates for the other terms remain usable, but if you want
   finite estimates for the separated ones you need penalized likelihood
   (Firth), which is not implemented here or in R's `survey`.
+
+## Citing
+
+Archived on Zenodo. The badge DOI above is the *concept* DOI — it always
+resolves to the latest release, which is what you want for a general
+reference.
+
+To cite the exact code behind a specific analysis, use that release's own DOI
+instead. For v0.3.0: `10.5281/zenodo.21792821`.
 
 ## License
 

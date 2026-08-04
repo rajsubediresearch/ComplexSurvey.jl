@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "ComplexSurvey.jl: Design-based inference for complex survey samples in Julia"
+abstract: >-
+  Design-based inference for stratified, single-stage survey samples using
+  Taylor-series linearization rather than replicate weights. Provides survey
+  design objects, weighted means and totals with domain estimation,
+  survey-weighted generalized linear models with interaction terms and
+  subgroup fitting, multi-degree-of-freedom Wald tests, Rao-Scott chi-square
+  tests, and design-based t-tests. Validated coefficient-by-coefficient
+  against R's survey package on NHANES 2015-2018.
+type: software
+authors:
+  - family-names: Subedi
+    given-names: Raj
+    affiliation: "School of Public Health, Georgia State University"
+repository-code: "https://github.com/rajsubediresearch/ComplexSurvey.jl"
+license: MIT
+version: 0.3.0
+date-released: "2026-08-04"
+keywords:
+  - survey statistics
+  - complex survey design
+  - Taylor linearization
+  - NHANES
+  - epidemiology
+  - Julia
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.21792820
+    description: Concept DOI — always resolves to the latest release
+  - type: doi
+    value: 10.5281/zenodo.21792821
+    description: DOI for version 0.3.0
