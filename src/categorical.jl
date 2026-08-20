@@ -14,8 +14,8 @@
 Estimates for every level of a categorical variable, with their joint
 covariance matrix. Returned by [`svymean`](@ref) on a non-numeric column.
 
-Access with `estimate`, `stderror`, `vcov`, `confint`, `nobs`, `dof`, or
-convert with `DataFrame(result)`.
+Access with `estimate`, `stderror`, `vcov`, `confint`, `nobs`, `dof`, `deff`,
+or convert with `DataFrame(result)`.
 """
 struct SurveyEstimates
     var::Symbol
@@ -25,7 +25,8 @@ struct SurveyEstimates
     V::Matrix{Float64}
     df::Int
     n::Int
-    deffs::Vector{Float64}
+    deffs_replace::Vector{Float64}   # no finite-population correction
+    sumw::Float64                    # sum of weights, to apply the correction
 end
 
 estimate(e::SurveyEstimates) = e.estimates
@@ -34,8 +35,22 @@ stderror(e::SurveyEstimates) = sqrt.(max.(diag(e.V), 0.0))
 nobs(e::SurveyEstimates)     = e.n
 degf(e::SurveyEstimates)     = e.df
 dof(e::SurveyEstimates)      = e.df
-deff(e::SurveyEstimates)     = e.deffs
 coefnames(e::SurveyEstimates) = e.labels
+
+"""
+    deff(e::SurveyEstimates; method = :default)
+
+Per-level design effects. `:default` matches R and carries a
+finite-population correction on the SRS reference; `:replace` drops it,
+matching R's `deff = "replace"` — required when the weights are normalized
+rather than scaled to a population. See the discussion in estimates.jl.
+"""
+function deff(e::SurveyEstimates; method::Symbol = :default)
+    method in (:default, :replace) ||
+        error("method must be :default or :replace, got $(repr(method))")
+    method === :replace && return e.deffs_replace
+    return _deff_apply_fpc(e.deffs_replace, e.n, e.sumw)
+end
 
 """
     confint(e::SurveyEstimates; level = 0.95, method = :t)
@@ -67,15 +82,20 @@ function confint(e::SurveyEstimates; level::Real = 0.95, method::Symbol = :t)
 end
 
 function DataFrames.DataFrame(e::SurveyEstimates; level::Real = 0.95,
-                              method::Symbol = :t)
+                              method::Symbol = :t, deff_method::Symbol = :default)
     lo, hi = confint(e; level = level, method = method)
     DataFrame(level = e.levels, mean = e.estimates, se = stderror(e),
-              ci_low = lo, ci_high = hi, deff = e.deffs)
+              ci_low = lo, ci_high = hi, deff = deff(e; method = deff_method))
 end
 
 function Base.show(io::IO, e::SurveyEstimates)
     println(io, "svymean(", e.var, ")  n = ", e.n, ", df = ", e.df)
-    show(io, DataFrame(e))
+    # Pick the variant directly rather than via deff(), so displaying an
+    # estimate never emits a warning.
+    m = _population_scaled(e.n, e.sumw) ? :default : :replace
+    show(io, DataFrame(e; deff_method = m))
+    m === :replace &&
+        print(io, "\n(deff shown with method = :replace; weights are not population-scaled)")
 end
 
 """
@@ -88,12 +108,21 @@ per level plus their joint covariance — the analogue of R's
 For a numeric `var` this returns a scalar [`SurveyEstimate`](@ref) instead;
 the two are separate methods.
 
-Levels come out in sort order, not the order they appear in the data.
+!!! warning "Level order"
+    Levels come out in **sort order**, not the order they appear in the data
+    and not any order carried by the source file. For a variable with a
+    meaningful ordering this is not what you want: a DHS wealth quintile read
+    from CSV sorts to `middle, poorer, poorest, richer, richest`, so `middle`
+    lands first. That is harmless here — every level gets its own row — but
+    the same sort decides the *reference category* in [`svyglm`](@ref) and
+    [`svycoxph`](@ref), where it silently reparameterises the model. Always
+    pass `refs` explicitly for ordered categoricals.
 
 # Example
 ```julia
 svymean(des, :race_eth)
 DataFrame(svymean(des, :education))
+deff(svymean(des, :wealth); method = :replace)   # normalized weights
 ```
 """
 function svymean_categorical(d::SurveyDesign, var::Symbol; domain = nothing)
@@ -125,10 +154,10 @@ function svymean_categorical(d::SurveyDesign, var::Symbol; domain = nothing)
     for j in eachindex(lv)
         p = phat[j]
         vbar = sum(w .* (M[:, j] .- p) .^ 2) / W
-        push!(deffs, V[j, j] / _srsvar(vbar, n, W))
+        push!(deffs, V[j, j] / _srsvar_replace(vbar, n))
     end
 
     labels = [string(var, l) for l in lv]
     dfd = domain === nothing ? degf(d) : degf(d, domain)
-    SurveyEstimates(var, labels, collect(lv), phat, Matrix(V), dfd, n, deffs)
+    SurveyEstimates(var, labels, collect(lv), phat, Matrix(V), dfd, n, deffs, W)
 end

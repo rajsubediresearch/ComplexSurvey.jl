@@ -4,11 +4,14 @@ title: "ComplexSurvey.jl: Design-based inference for complex survey samples in J
 abstract: >-
   Design-based inference for stratified, single-stage survey samples using
   Taylor-series linearization rather than replicate weights. Provides survey
-  design objects, weighted means and totals with domain estimation,
-  survey-weighted generalized linear models with interaction terms and
-  subgroup fitting, multi-degree-of-freedom Wald tests, Rao-Scott chi-square
-  tests, and design-based t-tests. Validated coefficient-by-coefficient
-  against R's survey package on NHANES 2015-2018.
+  design objects; weighted means, totals, proportions and quantiles with
+  domain estimation; per-level estimates for categorical variables with their
+  joint covariance; survey-weighted generalized linear models with interaction
+  terms and subgroup fitting; survey-weighted Cox proportional hazards;
+  multi-degree-of-freedom Wald tests; Rao-Scott chi-square tests; and
+  design-based t-tests. Validated coefficient-by-coefficient against R's
+  survey package on NHANES 2015-2018 and on the Nepal Demographic and Health
+  Survey 2022.
 type: software
 authors:
   - family-names: Subedi
@@ -16,13 +19,14 @@ authors:
     affiliation: "School of Public Health, Georgia State University"
 repository-code: "https://github.com/rajsubediresearch/ComplexSurvey.jl"
 license: MIT
-version: 0.3.2
-date-released: "2026-08-04"
+version: 0.3.3
+date-released: "2026-08-19"
 keywords:
   - survey statistics
   - complex survey design
   - Taylor linearization
   - NHANES
+  - DHS
   - epidemiology
   - Julia
 identifiers:

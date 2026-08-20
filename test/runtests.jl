@@ -79,6 +79,69 @@ row(m, term) = coeftable(m)[findfirst(==(term), coefnames(m)), :]
         @test 0 < llo < estimate(e) < lhi < 1
     end
 
+    @testset "deff: default and :replace variants" begin
+        # Two conventions, differing by a finite-population correction on the
+        # SRS reference variance:
+        #     :default   vbar/(n-1) * (1 - n/N)      R's default
+        #     :replace   vbar/(n-1)                  R's deff = "replace"
+        # with N the sum of weights.
+        #
+        # Why :replace exists: DHS normalizes weights to sum to the sample size
+        # (v005/1e6), so (1 - n/N) collapses and the default is undefined. R
+        # returns NA there with "Sample size greater than population size: are
+        # weights correctly scaled?". Nepal DHS 2022 gives 1.2965 for age and
+        # 2.89332 for modern contraceptive use, but DHS data cannot be
+        # redistributed, so this reproduces the condition on NHANES instead.
+        e = svymean(des, :htn)
+
+        @test deff(e)                    ≈ 3.4648804 atol = 1e-6
+        @test deff(e; method = :default) ≈ 3.4648804 atol = 1e-6
+
+        # the two differ by exactly the finite-population factor
+        W = sum(des.weights)
+        @test deff(e; method = :replace) ≈ deff(e) * (1 - nobs(e) / W) rtol = 1e-12
+
+        # on NHANES that factor is 0.99995, so they agree to three decimals
+        @test deff(e; method = :replace) ≈ deff(e) atol = 1e-3
+        @test deff(e; method = :replace) <  deff(e)
+
+        @test_throws ErrorException deff(e; method = :bogus)
+
+        # ---- normalized weights: the DHS case, reproduced ----
+        dfn = copy(df)
+        dfn.wnorm = df.WTMEC4YR .* (nrow(df) / sum(df.WTMEC4YR))   # sums to n
+        desn = SurveyDesign(dfn; strata = :SDMVSTRA, psu = :SDMVPSU, weights = :wnorm)
+        en = svymean(desn, :htn)
+
+        # estimate and SE are invariant to weight scaling
+        @test estimate(en) ≈ estimate(e) rtol = 1e-12
+        @test stderror(en) ≈ stderror(e) rtol = 1e-12
+
+        # so is :replace, which never touches the weight scale
+        @test deff(en; method = :replace) ≈ deff(e; method = :replace) rtol = 1e-12
+
+        # The default is undefined here and returns NaN. It also emits a
+        # warning naming the cause — expect one line of yellow in the test
+        # output; that is the feature working. Not asserted with @test_logs
+        # because the warning carries maxlog = 1 (so it cannot spam a svyby
+        # loop), which would make log capture order-dependent.
+        #
+        # Note sum(wnorm) is only n up to rounding, and lands fractionally
+        # ABOVE n about one time in six. The guard therefore uses a tolerance
+        # rather than `sumw > n`; without it this assertion passes or fails
+        # depending on the floating-point sum, and a normalized design can
+        # report a design effect near 1e16 instead of NaN.
+        @test isnan(deff(en))
+
+        # categorical estimates carry both variants too
+        ec = svymean(des, :race_eth)
+        @test length(deff(ec)) == 6
+        @test all(deff(ec; method = :replace) .< deff(ec))
+        ecn = svymean(desn, :race_eth)
+        @test all(isnan, deff(ecn; method = :default))
+        @test all(isfinite, deff(ecn; method = :replace))
+    end
+
     @testset "continuous weighted means" begin
         # R: svymean(~v, des, na.rm = TRUE)
         for (v, m, se, n) in [(:age,       48.126744,   0.389395,  10739),

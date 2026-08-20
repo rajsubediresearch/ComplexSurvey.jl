@@ -20,31 +20,26 @@ end
 _numeric(y) = Float64[ismissing(v) ? 0.0 : Float64(v) for v in y]
 
 """
-    _srsvar(vbar, n, W)
+    _srsvar_replace(vbar, n)
 
-Reference variance of a simple random sample of the same size, used as the
-denominator of the design effect.
+Reference variance of a simple random sample **with replacement** — the
+denominator of the design effect under R's `deff = "replace"`.
 
-Mirrors R exactly. `survey` builds this from `svyvar(x, design) * (N - n)/(N*n)`
-where `svyvar` carries Kish's `n/(n-1)` divisor and `N` is the sum of weights;
-multiplied out that is
+R builds its default reference as `svyvar(x, design) * (N - n)/(N*n)`, where
+`svyvar` carries Kish's `n/(n-1)` divisor and `N` is the sum of weights.
+Multiplied out that is
 
     vbar/(n - 1) * (1 - n/N)
 
 The `(1 - n/N)` term is a finite-population correction on the SRS reference,
-NOT on the design variance. For NHANES it is 0.99995 and invisible, but it is
-the difference between deff 3.46472 and R's 3.46488 — and in a survey where the
-sample is a real fraction of the population it matters. Omitting it makes every
-design effect slightly too small.
+NOT on the design variance. It is applied in `deff` rather than here, because
+it needs the weights to carry a population scale and that is not always true:
+DHS normalizes weights to sum to `n`, which collapses the term entirely. See
+the design-effect section of estimates.jl.
 
-Returns NaN when the weights do not sum to at least the sample size, which
-means they are not scaled to a population; R warns and returns NA there.
+Storing the uncorrected version means both conventions come from one number.
 """
-function _srsvar(vbar::Real, n::Integer, W::Real)
-    n > 1 || return NaN
-    W > n || return NaN
-    return (vbar / (n - 1)) * (1 - n / W)
-end
+_srsvar_replace(vbar::Real, n::Integer) = n > 1 ? vbar / (n - 1) : NaN
 
 """
     svymean(d, var; domain = nothing)
@@ -75,17 +70,21 @@ function svymean(d::SurveyDesign, var::Symbol; domain = nothing)
 
     n = count(keep)
     vbar = sum(w .* dv .* (yv .- mu) .^ 2) / W       # design-weighted variance
-    srsvar = _srsvar(vbar, n, W)
     se = sqrt(V[1, 1])
 
     dfd = domain === nothing ? degf(d) : degf(d, domain)
-    SurveyEstimate("svymean($var)", mu, se, dfd, n, se^2 / srsvar)
+    SurveyEstimate("svymean($var)", mu, se, dfd, n,
+                   se^2 / _srsvar_replace(vbar, n), W)
 end
 
 """
     svytotal(d, var; domain = nothing)
 
 Design-weighted population total.
+
+Note this is only a population total when the weights are scaled to a
+population. Normalized weights (DHS `v005/1e6`, which sum to the sample size)
+give a correctly computed but sample-scaled number.
 """
 function svytotal(d::SurveyDesign, var::Symbol; domain = nothing)
     y = d.data[!, var]
@@ -103,11 +102,11 @@ function svytotal(d::SurveyDesign, var::Symbol; domain = nothing)
     W = sum(w .* dv)
     mu = tot / W
     vbar = sum(w .* dv .* (yv .- mu) .^ 2) / W
-    srsvar = W^2 * _srsvar(vbar, n, W)
     se = sqrt(V[1, 1])
 
     dfd = domain === nothing ? degf(d) : degf(d, domain)
-    SurveyEstimate("svytotal($var)", tot, se, dfd, n, se^2 / srsvar)
+    SurveyEstimate("svytotal($var)", tot, se, dfd, n,
+                   se^2 / (W^2 * _srsvar_replace(vbar, n)), W)
 end
 
 """
@@ -120,13 +119,17 @@ svyprop(d::SurveyDesign, var::Symbol; domain = nothing) =
     svymean(d, var; domain = domain)
 
 """
-    svyby(d, var, by; f = svymean)
+    svyby(d, var, by; f = svymean, deff_method = :default)
 
 Estimate `var` within each level of `by`, returning a DataFrame.
 Each level is handled as a domain of the full design, so the design df
 does not shrink with the subgroup.
+
+`deff_method` is passed through to [`deff`](@ref); use `:replace` when the
+weights are normalized rather than population-scaled.
 """
-function svyby(d::SurveyDesign, var::Symbol, by::Symbol; f = svymean)
+function svyby(d::SurveyDesign, var::Symbol, by::Symbol; f = svymean,
+               deff_method::Symbol = :default)
     g = d.data[!, by]
     levels = sort(collect(unique(skipmissing(g))))
     lv_out = similar(levels, 0)
@@ -137,7 +140,8 @@ function svyby(d::SurveyDesign, var::Symbol, by::Symbol; f = svymean)
         e = f(d, var; domain = dom)
         lo, hi = confint(e)
         push!(lv_out, lv); push!(ns, e.n); push!(est, e.estimate)
-        push!(ses, e.se); push!(los, lo); push!(his, hi); push!(dfs, e.deff)
+        push!(ses, e.se); push!(los, lo); push!(his, hi)
+        push!(dfs, deff(e; method = deff_method))
     end
     out = DataFrame(level = lv_out, n = ns, estimate = est,
                     se = ses, ci_low = los, ci_high = his, deff = dfs)

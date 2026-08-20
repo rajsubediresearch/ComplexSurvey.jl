@@ -7,12 +7,15 @@
 Design-based inference for complex survey samples in Julia, using **Taylor-series
 linearization** (influence functions) rather than replicate weights.
 
-Built for the NHANES / BRFSS / NHIS class of design: stratified, single-stage,
-with-replacement, few PSUs per stratum, no finite population correction.
+Built for the NHANES / DHS / BRFSS / NHIS class of design: stratified,
+ultimate-cluster, with-replacement, no finite population correction.
 
 Every estimator is validated coefficient-by-coefficient against R's
-[`survey`](https://cran.r-project.org/package=survey) package on pooled
-NHANES 2015–2018 (30 strata, 60 PSUs, 30 design df, n = 10,739).
+[`survey`](https://cran.r-project.org/package=survey) package on two surveys
+with deliberately different design structures — pooled NHANES 2015–2018
+(30 strata, 60 PSUs, exactly 2 per stratum, 30 design df, n = 10,739) and the
+Nepal DHS 2022 individual recode (14 strata, 476 PSUs, 30–43 per stratum,
+462 design df, n = 14,845).
 
 Tested on Julia 1.9, LTS, and current, across Linux, Windows, and macOS.
 
@@ -111,6 +114,12 @@ waldtest(m, :race_eth)
 svymean(des, :race_eth)
 DataFrame(svymean(des, :education))
 
+# design effects. `:replace` drops the finite-population correction, which is
+# what you need when weights are normalized rather than population-scaled —
+# DHS's v005/1e6 sums to n, so the default is undefined there.
+deff(svymean(des, :htn))
+deff(svymean(des, :htn); method = :replace)
+
 # quantiles with Woodruff intervals
 svyquantile(des, :age, [0.25, 0.5, 0.75])
 svymedian(des, :bmi; domain = df.sex .== "Female")
@@ -150,7 +159,8 @@ svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
 | `waldtest` | multi-df joint tests (`regTermTest` analogue), including joint tests of interactions and Cox terms |
 | `svychisq` | Rao-Scott `:F` and `:Chisq`, plus `:Wald` |
 | `svyttest` | design-based two-group mean comparison |
-| `deff`, `degf` | design effect, design df; `degf(des, mask)` for a subpopulation |
+| `deff` | design effect, `:default` (R's) or `:replace` for normalized weights |
+| `degf` | design df; `degf(des, mask)` for a subpopulation |
 
 Coefficient names follow R's convention (`sexFemale`, `race_ethNon-Hispanic Black`)
 so output can be diffed against `survey` line by line.
@@ -167,10 +177,10 @@ Multistage designs are out of scope by construction: NHANES public-use files are
 single-stage, and the second stage contributes nothing to the variance under
 with-replacement sampling.
 
-## Six conventions worth knowing
+## Seven conventions worth knowing
 
 These are the things that silently produce wrong numbers if you get them wrong.
-Most were a bug here before they were a paragraph. All six are pinned by tests.
+Most were a bug here before they were a paragraph. All seven are pinned by tests.
 
 **Domain estimation zeroes, it does not subset.** Influence contributions outside
 the domain are set to zero while the full stratum/PSU structure is retained. All
@@ -195,6 +205,24 @@ factor is 0.99995 and moves `deff` from 3.46472 to 3.46488 — small enough that
 it survived an entire test suite at three-decimal tolerances, and large enough
 to matter whenever the sample is a real fraction of the population.
 
+It also requires the weights to carry a population scale at all. Normalized
+weights sum to the sample size — DHS's `v005/1e6` does — which collapses
+`1 - n/N` to zero and leaves the default undefined. `deff(e)` returns `NaN` and
+warns there; `deff(e; method = :replace)` drops the correction and is the right
+choice, matching R's `deff = "replace"`. The guard uses a tolerance rather than
+`N > n`, because a normalized sum lands fractionally above `n` about one run in
+six purely from summation rounding, and on those runs the uncorrected `deff`
+comes back near 1e16.
+
+**Factor levels are sorted, and the sort decides the reference category.**
+`designmatrix` takes the first level in sort order unless you pass `refs`. On
+NHANES that is harmless. On an ordered categorical read from a CSV it is not: a
+DHS wealth quintile sorts to `middle, poorer, poorest, richer, richest`, so
+`middle` silently becomes the reference. The model still fits correctly — it is
+a reparameterisation, not an error — but every coefficient then answers a
+different question, and nothing warns you. Pass `refs` explicitly for anything
+with a meaningful order.
+
 **Weights alone do not give correct Cox standard errors.** `svycoxph` fits the
 weighted partial likelihood, then computes the variance from the weighted dfbeta
 residuals through the design. Fitting `coxph` with survey weights and stopping
@@ -215,7 +243,7 @@ distribution: every PSU still enters the variance sum.
 
 ## Validation
 
-`] test` runs 697 assertions against R `survey` 4.5 reference values, generated
+`] test` runs 711 assertions against R `survey` 4.5 reference values, generated
 at full printed precision from a complete NHANES analysis:
 
 - design structure, weighted prevalence, design effect, effective sample size
@@ -235,7 +263,25 @@ at full printed precision from a complete NHANES analysis:
   design-based standard errors, and its model-based ones — the last of these
   isolates the survival fit from the design variance layered on top
 
+- both design-effect conventions, including the algebraic identity between
+  them and the normalized-weight case where the default is undefined
+
 CI covers Julia 1.9, LTS, and current, on Linux, Windows, and macOS.
+
+### A second design family
+
+The unit tests all run on NHANES, which has exactly two PSUs in every stratum.
+That is the easy case for a variance kernel and says nothing about whether it
+generalises. So the whole comparison was repeated against the Nepal DHS 2022
+individual recode — 476 PSUs across 14 strata, 30 to 43 per stratum, 462 design
+df, and PPS cluster selection handled by the ultimate-cluster approximation DHS
+itself recommends.
+
+All 127 quantities agreed to 1e-6: design structure, means, per-level
+categorical estimates with their covariance off-diagonals, quantiles, domain
+estimates, logistic regression with a joint Wald test, Rao-Scott chi-square, and
+the t-test. The scripts that do it are in `sandbox/`; the DHS file itself cannot
+be redistributed, so you need your own from dhsprogram.com.
 
 ### What validating against real data actually caught
 
@@ -250,6 +296,11 @@ source data at six decimal places instead of three:
 - **The logit inverse link was unclamped.** Needs a factor level small enough
   to be outcome-homogeneous before `mu` saturates and the information matrix
   goes singular. The NHANES 80+ stratum has two such levels, at n = 2 apiece.
+- **The design-effect guard was decided by rounding.** It tested `N > n`
+  literally, but normalized weights sum to `n` only up to floating point and
+  land fractionally above it about one run in six — returning a design effect
+  near 1e16 instead of `NaN`. Reachable by anyone with normalized weights, and
+  invisible to every NHANES test.
 
 The R pipeline the fixtures came from had its own bug, found the same way: a
 download step round-tripped the raw files through a translation layer and
