@@ -14,6 +14,7 @@ NHANES 2015-2018.
 module ComplexSurvey
 
 using DataFrames
+import DataAPI
 using LinearAlgebra
 using Statistics
 using StatsFuns: tdistinvcdf, tdistccdf, fdistccdf, chisqccdf,

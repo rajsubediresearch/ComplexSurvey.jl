@@ -129,7 +129,7 @@ weights are normalized rather than population-scaled.
 function svyby(d::SurveyDesign, var::Symbol, by::Symbol; f = svymean,
                deff_method::Symbol = :default)
     g = d.data[!, by]
-    levels = sort(collect(unique(skipmissing(g))))
+    levels = _levels(g)
     lv_out = similar(levels, 0)
     ns = Int[]; est = Float64[]; ses = Float64[]
     los = Float64[]; his = Float64[]; dfs = Float64[]

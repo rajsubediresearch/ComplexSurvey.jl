@@ -167,3 +167,17 @@ function Base.show(io::IO, d::SurveyDesign)
     k = nsingleton(d)
     k > 0 && print(io, "\n  single-PSU strata: ", k, " (lonely_psu = :", d.lonely_psu, ")")
 end
+
+"""
+    _levels(v)
+
+Levels of a grouping or factor column, in the order that decides the reference
+category and the output order: the column's declared order when it has one (a
+`CategoricalArray`, via `DataAPI.levels`), otherwise sorted, as R sorts the
+levels of a character vector. Levels declared but absent from the data are
+dropped, so an unused level never becomes an all-zero dummy column.
+"""
+function _levels(v)
+    present = unique(skipmissing(v))
+    return [l for l in DataAPI.levels(v) if any(isequal(l), present)]
+end

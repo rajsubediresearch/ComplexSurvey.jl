@@ -214,14 +214,26 @@ choice, matching R's `deff = "replace"`. The guard uses a tolerance rather than
 six purely from summation rounding, and on those runs the uncorrected `deff`
 comes back near 1e16.
 
-**Factor levels are sorted, and the sort decides the reference category.**
-`designmatrix` takes the first level in sort order unless you pass `refs`. On
-NHANES that is harmless. On an ordered categorical read from a CSV it is not: a
-DHS wealth quintile sorts to `middle, poorer, poorest, richer, richest`, so
-`middle` silently becomes the reference. The model still fits correctly — it is
-a reparameterisation, not an error — but every coefficient then answers a
-different question, and nothing warns you. Pass `refs` explicitly for anything
-with a meaningful order.
+**Level order decides the reference category — declare it.** For a
+`CategoricalArray` the declared level order is used, as R uses
+`factor(x, levels = ...)`: the first level is the reference in `svyglm`, and
+`svymean`, `svyby` and `svychisq` report levels in that order. A plain string
+column has no declared order, so its levels are sorted, as R sorts a character
+vector. That is harmless for sex or race and wrong for anything ordinal: a DHS
+wealth quintile read from a CSV sorts to `middle, poorer, poorest, richer,
+richest`, and `middle` silently becomes the reference. The model still fits
+correctly — it is a reparameterisation — but every coefficient answers a
+different question. Either make the column categorical,
+
+```julia
+using CategoricalArrays
+df.wealth = categorical(df.wealth;
+    levels = ["poorest", "poorer", "middle", "richer", "richest"], ordered = true)
+```
+
+or pass `refs = Dict(:wealth => "poorest")`, which overrides either order.
+Declared levels with no observations are dropped rather than becoming an
+all-zero column. Before 0.4 categorical columns were sorted like strings.
 
 **Weights alone do not give correct Cox standard errors.** `svycoxph` fits the
 weighted partial likelihood, then computes the variance from the weighted dfbeta

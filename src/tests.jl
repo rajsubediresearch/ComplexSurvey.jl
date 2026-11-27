@@ -69,8 +69,8 @@ function svychisq(d::SurveyDesign, rowvar::Symbol, colvar::Symbol;
 
     rc = d.data[!, rowvar]
     cc = d.data[!, colvar]
-    rl = sort(collect(unique(skipmissing(rc))))
-    cl = sort(collect(unique(skipmissing(cc))))
+    rl = _levels(rc)
+    cl = _levels(cc)
     nr, nc = length(rl), length(cl)
     (nr > 1 && nc > 1) || error("both variables need at least two levels")
 
@@ -213,7 +213,7 @@ function svyttest(d::SurveyDesign, var::Symbol, by::Symbol; level::Real = 0.95)
     n = count(keep)
     n > 2 || error("too few complete cases")
 
-    levs = sort(collect(unique(skipmissing(gc))))
+    levs = _levels(gc)
     length(levs) == 2 || error("$by must have exactly two levels, found $(length(levs))")
 
     g = Float64[(keep[i] && gc[i] == levs[2]) ? 1.0 : 0.0 for i in eachindex(keep)]

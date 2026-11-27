@@ -128,7 +128,7 @@ deff(svymean(des, :wealth); method = :replace)   # normalized weights
 function svymean_categorical(d::SurveyDesign, var::Symbol; domain = nothing)
     col  = d.data[!, var]
     keep = _mask(d, col, domain)
-    lv   = sort(collect(unique(skipmissing(col))))
+    lv   = _levels(col)
     length(lv) >= 2 || error("$var has fewer than two levels")
 
     w = d.weights .* keep

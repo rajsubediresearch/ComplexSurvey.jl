@@ -92,7 +92,7 @@ function _varcols(data::DataFrame, t::Symbol, refs)
     if eltype(skipmissing(v)) <: Real
         return [(String(t), Float64[ismissing(x) ? 0.0 : Float64(x) for x in v])]
     end
-    levs = sort(unique(skipmissing(v)))
+    levs = _levels(v)
     ref = get(refs, t, first(levs))
     ref in levs || error("reference level $(repr(ref)) not found in $t; levels are $levs")
     return [(string(t, l), Float64[coalesce(x == l, false) ? 1.0 : 0.0 for x in v])
