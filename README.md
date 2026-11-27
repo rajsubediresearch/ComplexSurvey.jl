@@ -149,6 +149,8 @@ svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
 | | |
 |---|---|
 | `SurveyDesign` | stratified, single-stage, auto-nested PSUs; `lonely_psu =` for single-PSU strata (all five of R's options) |
+| `ReplicateDesign` | replicate weights: BRR, Fay, JK1, JKn, bootstrap, ACS / successive difference, JK2, other — R's `svrepdesign`. Every estimator below works on it |
+| `as_replicate` | jackknife (JKn) replicate weights from a `SurveyDesign` |
 | `svymean`, `svytotal`, `svyprop` | with `domain =` subpopulation estimation |
 | `svymean` on a categorical | one row per level plus their joint covariance |
 | `svyquantile`, `svymedian` | Woodruff intervals, R's default quantile rule |
@@ -171,7 +173,7 @@ so output can be diffed against `survey` line by line.
 ## Not implemented
 
 Two-phase and multiphase designs, calibration / raking / post-stratification,
-PPS sampling without replacement, replicate-weight designs, survey-weighted
+PPS sampling without replacement, survey-weighted
 Kaplan-Meier (`svykm`), ordinal regression (`svyolr`), small-area estimation,
 dual-frame designs.
 Use R's `survey` (or call it through `RCall.jl`) for any of these.
@@ -316,6 +318,34 @@ estimates, logistic regression with a joint Wald test, Rao-Scott chi-square, and
 the t-test. The scripts that do it are in `sandbox/`; the DHS file itself cannot
 be redistributed, so you need your own from dhsprogram.com.
 
+### Replicate weights
+
+`ReplicateDesign` was checked against R's `svrepdesign` three ways. NHANES was
+converted with `as.svrepdesign` to JKn (with and without MSE centring), JK1,
+BRR, Fay (ρ = 0.3) and bootstrap weights, and every estimator compared on
+each: means, totals, categorical means, ratios, domains, two-way `svyby` with
+its covariance, medians, logistic and linear regression, the three chi-square
+statistics, the t-test, predictive margins, and Cox models on the linked
+mortality data. Then on two files that ship replicate weights: ACS PUMS 2023
+(Wyoming, 80 successive-difference replicates, MSE centring) and MEPS 2023
+merged with the HC-036BRR half-sample file (128 BRR replicates). Fixed random
+3,000-person samples keep the test data small; the references are computed on
+the same samples.
+
+```julia
+acs  = ReplicateDesign(pums; weights = :PWGTP, repweights = r"^PWGTP\d+$", type = :ACS)
+meps = ReplicateDesign(fyc; weights = :PERWT23F,
+                       repweights = 2 .* Matrix(fyc[:, r"^BRR\d+$"]),   # BRRk x 2 x weight
+                       type = :BRR, combined_weights = false)
+```
+
+Two things matching R required: replicate regressions are refitted from the
+full-sample estimate and stopped by `glm.fit`'s own deviance rule, which often
+ends after one step — stopping later moves standard errors in the fourth digit
+— and the variance is centred on the mean of the replicates unless `mse = true`,
+R's default, except for ACS weights, where the Census formula centres on the
+full-sample estimate.
+
 ### What validating against real data actually caught
 
 Unit tests on synthetic data would have missed all of this. Each bug below
@@ -352,6 +382,22 @@ the hard way:
   pair exactly seemed worth more than approximating twelve. Note also that R
   rewrote `svyquantile` in `survey` 4.1 — estimates published before 2021 used
   what is now `oldsvyquantile` and will not match.
+- **Negative replicate weights are used as given, including in regressions.**
+  The Census Bureau's ACS method can produce them. R's `svymean` and
+  `svytotal` use them as given too, but its replicate `svyglm` refits through
+  `glm.fit`, which only fits on rows with weight > 0 — so R silently drops those
+  rows from the affected replicate fits. On the ACS test extract one person
+  has negative weights in 15 of 80 replicates, and the logistic-regression SEs
+  differ from R's by up to 0.06%; zeroing the negative weights reproduces R's
+  exactly.
+- **`as_replicate` builds JKn weights only.** R's BRR and Fay weights depend on
+  its particular Hadamard matrices, and its bootstrap weights on its random
+  number stream; export them from R and pass them to `ReplicateDesign`. R's
+  `as.svrepdesign` bootstrap uses a scale of `mean(n_h/(n_h - 1))/(R - 1)`, not
+  `svrepdesign`'s default `1/(R - 1)`, so pass `scale` when converting.
+- **R's `svypredmeans` fails on replicate designs** in `survey` 4.5 ("invalid
+  subscript type 'list'"). `svypredmeans` here works on both; its replicate
+  results were checked against R's algorithm run step by step.
 - **Perfect separation is not handled specially.** Coefficients for an
   outcome-homogeneous level diverge and the fit reports `converged = false`,
   exactly as in R. Estimates for the other terms remain usable, but if you want

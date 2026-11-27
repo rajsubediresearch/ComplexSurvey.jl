@@ -112,8 +112,8 @@ rw_ref(dn, qty, term) = only(RW_REF[(RW_REF.design .== dn) .& (RW_REF.quantity .
             for (nm, b, se) in zip(coefnames(g), coef(g), stderror(g))
                 r = rw_ref(dn, "glm_logit", nm)
                 @test b ≈ r.estimate rtol = 1e-6
-                # replicate refits converge to R's glm.fit tolerance, not ours
-                @test se ≈ r.se rtol = 1e-4
+                # replicate refits stop by R's glm.fit rule, so SEs agree closely
+                @test se ≈ r.se rtol = 1e-6
             end
             @test dof_residual(g) == rw_ref(dn, "glm_logit_df", "").estimate
 

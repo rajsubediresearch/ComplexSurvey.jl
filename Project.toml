@@ -1,7 +1,7 @@
 name = "ComplexSurvey"
 uuid = "39ad1b59-4aec-4364-80b1-b0c20592df2d"
 authors = ["Raj Subedi"]
-version = "0.4.1"
+version = "0.4.2"
 
 [deps]
 DataAPI = "9a962f9c-6df0-11e9-0e5d-c546b8b5ee8a"

@@ -289,13 +289,35 @@ waldtest(mi, (:sodium_1000, :sex))
 mf = svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
 ```
 """
+# R's dev.resids, summed: the deviance glm.fit monitors for convergence
+_ylogy(y, mu) = y > 0 ? y * log(y / mu) : 0.0
+_deviance(::Binomial, y, mu, w) =
+    2 * sum(w[i] * (_ylogy(y[i], mu[i]) + _ylogy(1 - y[i], 1 - mu[i])) for i in eachindex(y))
+_deviance(::Poisson, y, mu, w) =
+    2 * sum(w[i] * (y[i] > 0 ? y[i] * log(y[i] / mu[i]) - (y[i] - mu[i]) : mu[i])
+            for i in eachindex(y))
+_deviance(::Gaussian, y, mu, w) = sum(w[i] * (y[i] - mu[i])^2 for i in eachindex(y))
+
 # IRLS on the weighted pseudo-likelihood. Rows with zero weight drop out.
-function _irls(X, yv, w, family, b0; maxiter::Int = 25, tol::Real = 1e-10)
+#
+# Two stopping rules. By default, iterate until the largest coefficient step
+# is below `tol` -- tighter than R. With `rstop = true`, stop as R's glm.fit
+# does: when the deviance, with weights normalised to sum to one, changes by
+# less than 1e-8 relative to |deviance| + 0.1. That is what R uses for the
+# replicate refits in svyglm.svyrep.design, which start from the full-sample
+# estimate and often stop after a single step; matching it is what makes
+# replicate standard errors agree with R's beyond three or four digits.
+function _irls(X, yv, w, family, b0; maxiter::Int = 25, tol::Real = 1e-10,
+               rstop::Bool = false)
     b = copy(b0)
     converged = false
     it = 0
     Wv = similar(w)
     mu = similar(w)
+    if rstop
+        wn = w ./ sum(w)
+        devold = _deviance(family, yv, linkinv.(Ref(family), X * b), wn)
+    end
     for outer it in 1:maxiter
         mul_eta = X * b
         @inbounds for i in eachindex(mu)
@@ -313,7 +335,14 @@ function _irls(X, yv, w, family, b0; maxiter::Int = 25, tol::Real = 1e-10)
                   "factor level with no observations in this subset.")
         end
         b .+= step
-        if maximum(abs, step) < tol
+        if rstop
+            dev = _deviance(family, yv, linkinv.(Ref(family), X * b), wn)
+            if abs(dev - devold) / (abs(dev) + 0.1) < 1e-8
+                converged = true
+                break
+            end
+            devold = dev
+        elseif maximum(abs, step) < tol
             converged = true
             break
         end
@@ -346,7 +375,8 @@ function _glm_vcov(des::ReplicateDesign, X, yv, w, keep, b, family;
             B[r, :] .= NaN
             continue
         end
-        B[r, :], _, _ = _irls(X, yv, wr, family, b; maxiter = maxiter, tol = tol)
+        B[r, :], _, _ = _irls(X, yv, wr, family, b; maxiter = maxiter, tol = tol,
+                              rstop = true)
     end
     return _svrvar(des, B, b)
 end
