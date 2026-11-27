@@ -5,6 +5,13 @@ on:
     branches: [main]
     tags: ['*']
   pull_request:
+  # Monthly, so a new Julia release ('lts' and '1' resolve to the current
+  # versions at run time) or a dependency update that breaks the package is
+  # caught even when nobody has pushed anything. GitHub pauses scheduled
+  # workflows after 60 days without commits; re-enable on the Actions tab.
+  schedule:
+    - cron: '0 6 1 * *'
+  workflow_dispatch:
 
 # julia-actions/cache needs this to delete caches it created
 permissions:
