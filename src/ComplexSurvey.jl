@@ -33,7 +33,7 @@ export
     # estimates
     SurveyEstimate, estimate, deff,
     # estimators
-    svymean, svytotal, svyprop, svyby,
+    svymean, svytotal, svyprop, svyby, svyratio, svycontrast, svypredmeans,
     SurveyEstimates, svyquantile, svymedian, SurveyQuantiles,
     # models
     svyglm, SurveyGLM, SurveyFamily, Binomial, Poisson, Gaussian,
@@ -52,8 +52,12 @@ include("estimates.jl")
 include("estimators.jl")
 include("categorical.jl")
 include("quantiles.jl")
+include("ratio.jl")
+include("svyby.jl")
 include("glm.jl")
 include("cox.jl")
 include("tests.jl")
+include("contrast.jl")
+include("predmeans.jl")
 
 end # module

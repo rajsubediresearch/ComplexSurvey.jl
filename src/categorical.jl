@@ -11,8 +11,10 @@
 """
     SurveyEstimates
 
-Estimates for every level of a categorical variable, with their joint
-covariance matrix. Returned by [`svymean`](@ref) on a non-numeric column.
+Several estimates with their joint covariance matrix: the levels of a
+categorical variable from [`svymean`](@ref) on a non-numeric column, and also
+what [`svyby`](@ref)`(...; covmat = true)`, [`svypredmeans`](@ref) and a
+multi-contrast [`svycontrast`](@ref) return.
 
 Access with `estimate`, `stderror`, `vcov`, `confint`, `nobs`, `dof`, `deff`,
 or convert with `DataFrame(result)`.
@@ -27,6 +29,7 @@ struct SurveyEstimates
     n::Int
     deffs_replace::Vector{Float64}   # no finite-population correction
     sumw::Float64                    # sum of weights, to apply the correction
+    title::String                    # what produced it, for display
 end
 
 estimate(e::SurveyEstimates) = e.estimates
@@ -89,7 +92,7 @@ function DataFrames.DataFrame(e::SurveyEstimates; level::Real = 0.95,
 end
 
 function Base.show(io::IO, e::SurveyEstimates)
-    println(io, "svymean(", e.var, ")  n = ", e.n, ", df = ", e.df)
+    println(io, e.title, "  n = ", e.n, ", df = ", e.df)
     # Pick the variant directly rather than via deff(), so displaying an
     # estimate never emits a warning.
     m = _population_scaled(e.n, e.sumw) ? :default : :replace
@@ -108,15 +111,12 @@ per level plus their joint covariance — the analogue of R's
 For a numeric `var` this returns a scalar [`SurveyEstimate`](@ref) instead;
 the two are separate methods.
 
-!!! warning "Level order"
-    Levels come out in **sort order**, not the order they appear in the data
-    and not any order carried by the source file. For a variable with a
-    meaningful ordering this is not what you want: a DHS wealth quintile read
-    from CSV sorts to `middle, poorer, poorest, richer, richest`, so `middle`
-    lands first. That is harmless here — every level gets its own row — but
-    the same sort decides the *reference category* in [`svyglm`](@ref) and
-    [`svycoxph`](@ref), where it silently reparameterises the model. Always
-    pass `refs` explicitly for ordered categoricals.
+!!! note "Level order"
+    Levels come out in their declared order for a `CategoricalArray`, and
+    sorted otherwise. A DHS wealth quintile read from CSV as strings sorts to
+    `middle, poorer, poorest, richer, richest`; make it categorical with its
+    levels in order to get them in that order here, and to make the first of
+    them the reference category in [`svyglm`](@ref) and [`svycoxph`](@ref).
 
 # Example
 ```julia
@@ -158,5 +158,6 @@ function svymean_categorical(d::SurveyDesign, var::Symbol; domain = nothing)
 
     labels = [string(var, l) for l in lv]
     dfd = domain === nothing ? degf(d) : degf(d, domain)
-    SurveyEstimates(var, labels, collect(lv), phat, Matrix(V), dfd, n, deffs, W)
+    SurveyEstimates(var, labels, collect(lv), phat, Matrix(V), dfd, n, deffs, W,
+                    "svymean($var)")
 end

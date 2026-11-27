@@ -116,33 +116,4 @@ for intervals that behave sensibly near 0 or 1.
 svyprop(d::SurveyDesign, var::Symbol; domain = nothing) =
     svymean(d, var; domain = domain)
 
-"""
-    svyby(d, var, by; f = svymean, deff_method = :default)
-
-Estimate `var` within each level of `by`, returning a DataFrame.
-Each level is handled as a domain of the full design, so the design df
-does not shrink with the subgroup.
-
-`deff_method` is passed through to [`deff`](@ref); use `:replace` when the
-weights are normalized rather than population-scaled.
-"""
-function svyby(d::SurveyDesign, var::Symbol, by::Symbol; f = svymean,
-               deff_method::Symbol = :default)
-    g = d.data[!, by]
-    levels = _levels(g)
-    lv_out = similar(levels, 0)
-    ns = Int[]; est = Float64[]; ses = Float64[]
-    los = Float64[]; his = Float64[]; dfs = Float64[]
-    for lv in levels
-        dom = coalesce.(g .== lv, false)
-        e = f(d, var; domain = dom)
-        lo, hi = confint(e)
-        push!(lv_out, lv); push!(ns, e.n); push!(est, e.estimate)
-        push!(ses, e.se); push!(los, lo); push!(his, hi)
-        push!(dfs, deff(e; method = deff_method))
-    end
-    out = DataFrame(level = lv_out, n = ns, estimate = est,
-                    se = ses, ci_low = los, ci_high = his, deff = dfs)
-    rename!(out, :level => by)
-    return out
-end
+# svyby lives in svyby.jl: it needs svyratio and svyquantile defined first.

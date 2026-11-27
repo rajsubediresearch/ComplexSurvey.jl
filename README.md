@@ -152,7 +152,10 @@ svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
 | `svymean`, `svytotal`, `svyprop` | with `domain =` subpopulation estimation |
 | `svymean` on a categorical | one row per level plus their joint covariance |
 | `svyquantile`, `svymedian` | Woodruff intervals, R's default quantile rule |
-| `svyby` | estimates across levels of a grouping variable |
+| `svyratio` | ratio of two totals (sodium per BMI unit, cases per person-year), with `domain =` |
+| `svyby` | any estimator across groups of one or several variables, in R's row order; `covmat = true` gives the joint covariance between groups, which R's `svyby` leaves at zero for linearization designs |
+| `svycontrast` | linear contrasts of any set of estimates with a covariance matrix: categorical means, `svyby`, model coefficients, predictive margins |
+| `svypredmeans` | predictive margins (adjusted means/prevalences) by group after `svyglm`, Korn–Graubard as in R and SUDAAN |
 | `svyglm` | Binomial (logit), Poisson (log), Gaussian (identity), interaction terms, `subset =` for stratified models |
 | link functions | clamped exactly as R clamps them, so perfect separation degrades the way it does in R rather than crashing |
 | `svycoxph` | Cox proportional hazards, Efron (default) and Breslow ties |

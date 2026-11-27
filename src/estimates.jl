@@ -119,7 +119,9 @@ function Base.show(io::IO, e::SurveyEstimate)
     println(io, "  n:        ", e.n)
     # Check the condition directly rather than calling deff(), so that merely
     # displaying an estimate never emits a warning.
-    if _population_scaled(e.n, e.sumw)
+    if isnan(e.deff_replace)
+        print(io, "  (no design effect for this estimate)")
+    elseif _population_scaled(e.n, e.sumw)
         print(io, "  deff:     ", round(e.deff_replace / (1 - e.n / e.sumw), sigdigits = 5))
     else
         print(io, "  deff:     ", round(e.deff_replace, sigdigits = 5),
