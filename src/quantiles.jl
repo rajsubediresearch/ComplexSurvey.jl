@@ -117,7 +117,7 @@ svyquantile(des, :age, [0.25, 0.5, 0.75])
 svyquantile(des, :bmi, 0.5; domain = df.sex .== "Female")
 ```
 """
-function svyquantile(d::SurveyDesign, var::Symbol, p; domain = nothing,
+function svyquantile(d::AbstractSurveyDesign, var::Symbol, p; domain = nothing,
                      level::Real = 0.95)
     ps = p isa Real ? [float(p)] : collect(float.(p))
     all(x -> 0 < x < 1, ps) || error("probabilities must lie strictly in (0, 1)")
@@ -145,8 +145,7 @@ function svyquantile(d::SurveyDesign, var::Symbol, p; domain = nothing,
         # proportion at or below the estimated quantile, with its design SE
         ind = Float64[(keep[i] && x[i] <= qhat) ? 1.0 : 0.0 for i in eachindex(x)]
         phat = sum(w .* ind) / W
-        U = reshape((w .* (ind .- phat)) ./ W, :, 1)
-        V = vcov_influence(d, U)
+        V = _vcov_means(d, reshape(ind, :, 1), keep)
         se_p = sqrt(max(V[1, 1], 0.0))
 
         plo = phat - tcrit * se_p
@@ -167,5 +166,5 @@ end
 
 Convenience wrapper for `svyquantile(d, var, 0.5)`.
 """
-svymedian(d::SurveyDesign, var::Symbol; kwargs...) =
+svymedian(d::AbstractSurveyDesign, var::Symbol; kwargs...) =
     svyquantile(d, var, 0.5; kwargs...)

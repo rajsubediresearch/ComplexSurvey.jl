@@ -62,7 +62,7 @@ Design-based test of association in a two-way table.
 svychisq(des, :htn, :education)
 ```
 """
-function svychisq(d::SurveyDesign, rowvar::Symbol, colvar::Symbol;
+function svychisq(d::AbstractSurveyDesign, rowvar::Symbol, colvar::Symbol;
                   statistic::Symbol = :F)
     statistic in (:F, :Chisq, :Wald) ||
         error("statistic must be :F, :Chisq or :Wald, got $(repr(statistic))")
@@ -106,7 +106,7 @@ function svychisq(d::SurveyDesign, rowvar::Symbol, colvar::Symbol;
 
     if statistic === :Wald
         M = hcat(mm, mr, mc, Float64.(keep))
-        Vt = vcov_influence(d, w .* M)
+        Vt = _vcov_totals(d, M, keep)
         t = vec(sum(w .* M, dims = 1))
         cell = t[1:nr*nc]
         R = t[nr*nc+1 : nr*nc+nr]
@@ -132,8 +132,7 @@ function svychisq(d::SurveyDesign, rowvar::Symbol, colvar::Symbol;
     end
 
     # ---- Rao-Scott ----
-    U = (w .* (mm .- phat')) ./ W
-    V = vcov_influence(d, U)
+    V = _vcov_means(d, mm, keep)
 
     # interaction columns made orthogonal to the main-effect columns
     X1 = hcat(ones(nr * nc),
@@ -235,4 +234,31 @@ function svyttest(d::SurveyDesign, var::Symbol, by::Symbol; level::Real = 0.95)
     p = 2 * tdistccdf(float(df), abs(t))
     q = -tdistinvcdf(float(df), (1 - level) / 2)
     SurveyTTest(var, by, b[2], se, t, df, p, (b[2] - q * se, b[2] + q * se), n)
+end
+
+# Replicate designs: R's svyttest fits svyglm, whose replicate refits of
+# y ~ group are exactly the difference of the two replicate domain means.
+function svyttest(d::ReplicateDesign, var::Symbol, by::Symbol; level::Real = 0.95)
+    yc = d.data[!, var]
+    gc = d.data[!, by]
+    keep = .!ismissing.(yc) .& .!ismissing.(gc)
+    n = count(keep)
+    n > 2 || error("too few complete cases")
+    levs = _levels(gc)
+    length(levs) == 2 || error("$by must have exactly two levels, found $(length(levs))")
+
+    y = _numeric(yc)
+    g2 = Float64[(keep[i] && gc[i] == levs[2]) ? 1.0 : 0.0 for i in eachindex(keep)]
+    g1 = Float64.(keep) .- g2
+    diffof(w) = sum(w .* g2 .* y) / sum(w .* g2) - sum(w .* g1 .* y) / sum(w .* g1)
+
+    est = diffof(d.weights)
+    T = reshape([diffof(@view d.repweights[:, r]) for r in 1:nreplicates(d)], :, 1)
+    se = sqrt(max(_svrvar(d, T, [est])[1, 1], 0.0))
+
+    df = degf(d) - 1
+    t = est / se
+    p = 2 * tdistccdf(float(df), abs(t))
+    q = -tdistinvcdf(float(df), (1 - level) / 2)
+    SurveyTTest(var, by, est, se, t, df, p, (est - q * se, est + q * se), n)
 end

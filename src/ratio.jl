@@ -6,7 +6,7 @@
 # totals R = Y/X:  u_i = w_i (y_i - R x_i) / X  (survey/R/multistage.R,
 # svyratio.survey.design2). Rows missing either variable, or outside the
 # domain, contribute zero -- R's na.rm = TRUE.
-function _ratio_parts(d::SurveyDesign, num::Symbol, den::Symbol, domain)
+function _ratio_parts(d::AbstractSurveyDesign, num::Symbol, den::Symbol, domain)
     y = d.data[!, num]; x = d.data[!, den]
     eltype(skipmissing(y)) <: Real || error("$num is not numeric")
     eltype(skipmissing(x)) <: Real || error("$den is not numeric")
@@ -30,10 +30,9 @@ na.rm = TRUE)`. Rows missing either variable are left out.
 A ratio is what a mean *per unit of something else* is: sodium per 1,000
 kcal, cases per person-year. It is not the mean of the per-person ratios.
 """
-function svyratio(d::SurveyDesign, num::Symbol, den::Symbol; domain = nothing)
+function svyratio(d::AbstractSurveyDesign, num::Symbol, den::Symbol; domain = nothing)
     R, u, keep = _ratio_parts(d, num, den, domain)
-    V = vcov_influence(d, reshape(u, :, 1))
-    se = sqrt(max(V[1, 1], 0.0))
+    se = sqrt(max(_ratio_var(d, num, den, keep, R, u), 0.0))
 
     # design effect as R computes it: deff(svytotal(r)) for the linearized
     # variable r = u / w, on the same SRS reference as svytotal
@@ -49,5 +48,16 @@ function svyratio(d::SurveyDesign, num::Symbol, den::Symbol; domain = nothing)
     SurveyEstimate("svyratio($num/$den)", R, se, dfd, n, deff_rep, W)
 end
 
-svyratio(d::SurveyDesign, p::Pair{Symbol,Symbol}; domain = nothing) =
+svyratio(d::AbstractSurveyDesign, p::Pair{Symbol,Symbol}; domain = nothing) =
     svyratio(d, p.first, p.second; domain = domain)
+
+_ratio_var(d::SurveyDesign, num, den, keep, R, u) =
+    vcov_influence(d, reshape(u, :, 1))[1, 1]
+
+# replicate ratios: the ratio of the replicate totals, as R's svyratio does
+function _ratio_var(d::ReplicateDesign, num, den, keep, R, u)
+    yv = _numeric(d.data[!, num]); xv = _numeric(d.data[!, den])
+    Ak = d.repweights .* keep
+    T = reshape((Ak' * yv) ./ (Ak' * xv), :, 1)
+    return _svrvar(d, T, [R])[1, 1]
+end

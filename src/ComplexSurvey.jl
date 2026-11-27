@@ -30,6 +30,7 @@ import StatsAPI: coef, coefnames, coeftable, confint, nobs,
 export
     # design
     SurveyDesign, degf, nsingleton,
+    AbstractSurveyDesign, ReplicateDesign, as_replicate, nreplicates,
     # estimates
     SurveyEstimate, estimate, deff,
     # estimators
@@ -48,6 +49,7 @@ export
 
 include("design.jl")
 include("variance.jl")
+include("replicate.jl")
 include("estimates.jl")
 include("estimators.jl")
 include("categorical.jl")

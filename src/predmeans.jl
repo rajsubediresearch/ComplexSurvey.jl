@@ -44,7 +44,7 @@ pm = svypredmeans(des, :htn, [:age, :sex], :race_eth)
 svycontrast(pm, ["Non-Hispanic Black" => 1, "Non-Hispanic White" => -1])
 ```
 """
-function svypredmeans(des::SurveyDesign, y::Symbol, terms::AbstractVector,
+function svypredmeans(des::AbstractSurveyDesign, y::Symbol, terms::AbstractVector,
                       group::Symbol; family::SurveyFamily = Binomial(),
                       refs::Dict{Symbol,<:Any} = Dict{Symbol,Any}())
     tvars = Symbol[v for t in terms for v in _termvars(t)]
@@ -80,8 +80,7 @@ function svypredmeans(des::SurveyDesign, y::Symbol, terms::AbstractVector,
     end
 
     est = vec(sum(w .* fits, dims = 1)) ./ W
-    U = (w .* (fits .- est')) ./ W
-    V = vcov_influence(des, U) .+ D' * m.vcov * D
+    V = _vcov_means(des, fits, rows) .+ D' * m.vcov * D
     V = (V .+ V') ./ 2
 
     labels = [string(l) for l in lv]

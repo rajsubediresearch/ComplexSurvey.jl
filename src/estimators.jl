@@ -7,7 +7,7 @@
 # correct domain standard errors.
 # =====================================================================
 
-function _mask(d::SurveyDesign, y, domain)
+function _mask(d::AbstractSurveyDesign, y, domain)
     keep = .!ismissing.(y)
     if domain !== nothing
         length(domain) == nobs(d) || throw(DimensionMismatch(
@@ -48,7 +48,7 @@ Design-weighted mean (or proportion, for a 0/1 variable).
 
 `domain` is a Bool vector over *all* rows of the design.
 """
-function svymean(d::SurveyDesign, var::Symbol; domain = nothing)
+function svymean(d::AbstractSurveyDesign, var::Symbol; domain = nothing)
     y = d.data[!, var]
     # A non-numeric column means "one estimate per level" -- R's
     # svymean(~factor(x), design). Dispatching on the data rather than making
@@ -64,8 +64,7 @@ function svymean(d::SurveyDesign, var::Symbol; domain = nothing)
     W > 0 || error("domain has zero total weight")
     mu = sum(w .* dv .* yv) / W
 
-    U = reshape((w .* dv .* (yv .- mu)) ./ W, :, 1)
-    V = vcov_influence(d, U)
+    V = _vcov_means(d, reshape(yv, :, 1), keep)
 
     n = count(keep)
     vbar = sum(w .* dv .* (yv .- mu) .^ 2) / W       # design-weighted variance
@@ -85,7 +84,7 @@ Note this is only a population total when the weights are scaled to a
 population. Normalized weights (DHS `v005/1e6`, which sum to the sample size)
 give a correctly computed but sample-scaled number.
 """
-function svytotal(d::SurveyDesign, var::Symbol; domain = nothing)
+function svytotal(d::AbstractSurveyDesign, var::Symbol; domain = nothing)
     y = d.data[!, var]
     keep = _mask(d, y, domain)
     yv = _numeric(y)
@@ -93,8 +92,7 @@ function svytotal(d::SurveyDesign, var::Symbol; domain = nothing)
     w = d.weights
 
     tot = sum(w .* dv .* yv)
-    U = reshape(w .* dv .* yv, :, 1)
-    V = vcov_influence(d, U)
+    V = _vcov_totals(d, reshape(yv, :, 1), keep)
 
     n = count(keep)
     W = sum(w .* dv)
@@ -113,7 +111,7 @@ end
 Alias for `svymean` on a 0/1 variable. Use `confint(..., method = :logit)`
 for intervals that behave sensibly near 0 or 1.
 """
-svyprop(d::SurveyDesign, var::Symbol; domain = nothing) =
+svyprop(d::AbstractSurveyDesign, var::Symbol; domain = nothing) =
     svymean(d, var; domain = domain)
 
 # svyby lives in svyby.jl: it needs svyratio and svyquantile defined first.

@@ -3,6 +3,14 @@
 # =====================================================================
 
 """
+    AbstractSurveyDesign
+
+Supertype of [`SurveyDesign`](@ref) (strata, PSUs, Taylor linearization) and
+[`ReplicateDesign`](@ref) (replicate weights). Every estimator accepts either.
+"""
+abstract type AbstractSurveyDesign end
+
+"""
     SurveyDesign(data; strata, psu, weights, lonely_psu = :fail)
 
 A stratified, single-stage, with-replacement survey design.
@@ -38,7 +46,7 @@ PSU identifiers are automatically nested within strata, so the recycled
 des = SurveyDesign(df; strata = :SDMVSTRA, psu = :SDMVPSU, weights = :WTMEC4YR)
 ```
 """
-struct SurveyDesign
+struct SurveyDesign <: AbstractSurveyDesign
     data::DataFrame
     strata::Vector{Int}       # 1-based stratum index, per row
     psu::Vector{Int}          # 1-based PSU index, unique across strata

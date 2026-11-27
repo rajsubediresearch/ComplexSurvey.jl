@@ -34,7 +34,7 @@ route (`svyglm(y ~ 0 + group)`), which does too.
 `deff_method` is passed through to [`deff`](@ref); use `:replace` when the
 weights are normalized rather than population-scaled.
 """
-function svyby(d::SurveyDesign, var, by; f = svymean,
+function svyby(d::AbstractSurveyDesign, var, by; f = svymean,
                deff_method::Symbol = :default, covmat::Bool = false, kwargs...)
     bys = by isa Symbol ? [by] : collect(Symbol, by)
     isempty(bys) && error("`by` needs at least one grouping variable")
@@ -117,7 +117,47 @@ end
 _domain_influence(f, d, var, dom) =
     error("covmat = true is available for svymean, svytotal and svyratio, not $f")
 
-function _svyby_joint(d, var, bys, groups, masks, f)
+# Replicate designs: each group's estimate under every weight column at once.
+# Columns of W are weight vectors; returns one estimate per column.
+function _domain_thetas(::typeof(svymean), d, var::Symbol, dom, W)
+    y = d.data[!, var]
+    eltype(skipmissing(y)) <: Real ||
+        error("covmat = true needs a numeric variable; $var is not")
+    keep = _mask(d, y, dom); yv = _numeric(y)
+    Wk = W .* keep
+    return (Wk' * yv) ./ vec(sum(Wk, dims = 1)), count(keep)
+end
+function _domain_thetas(::typeof(svytotal), d, var::Symbol, dom, W)
+    y = d.data[!, var]
+    keep = _mask(d, y, dom)
+    return (W .* keep)' * _numeric(y), count(keep)
+end
+function _domain_thetas(::typeof(svyratio), d, var::Pair, dom, W)
+    _, _, keep = _ratio_parts(d, var.first, var.second, dom)
+    Wk = W .* keep
+    return (Wk' * _numeric(d.data[!, var.first])) ./
+           (Wk' * _numeric(d.data[!, var.second])), count(keep)
+end
+_domain_thetas(f, d, var, dom, W) =
+    error("covmat = true is available for svymean, svytotal and svyratio, not $f")
+
+function _svyby_joint(d::ReplicateDesign, var, bys, groups, masks, f)
+    G = length(groups)
+    est = zeros(G); T = zeros(nreplicates(d), G); n = 0
+    for (k, dom) in enumerate(masks)
+        e, nk = _domain_thetas(f, d, var, dom, reshape(d.weights, :, 1))
+        est[k] = e[1]; n += nk
+        T[:, k], _ = _domain_thetas(f, d, var, dom, d.repweights)
+    end
+    V = _svrvar(d, T, est)
+    labels = [join(string.(g), ".") for g in groups]
+    what = var isa Pair ? "$(var.first)/$(var.second)" : string(var)
+    SurveyEstimates(Symbol(join(bys, ".")), labels, collect(Any, labels), est, V,
+                    degf(d), n, fill(NaN, G), NaN,
+                    "svyby($what by $(join(bys, " + ")); $(nameof(f)))")
+end
+
+function _svyby_joint(d::SurveyDesign, var, bys, groups, masks, f)
     G = length(groups)
     est = zeros(G); U = zeros(nobs(d), G); n = 0
     for (k, dom) in enumerate(masks)

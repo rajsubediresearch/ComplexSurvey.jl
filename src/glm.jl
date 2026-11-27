@@ -289,7 +289,69 @@ waldtest(mi, (:sodium_1000, :sex))
 mf = svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
 ```
 """
-function svyglm(des::SurveyDesign, y::Symbol, terms::AbstractVector;
+# IRLS on the weighted pseudo-likelihood. Rows with zero weight drop out.
+function _irls(X, yv, w, family, b0; maxiter::Int = 25, tol::Real = 1e-10)
+    b = copy(b0)
+    converged = false
+    it = 0
+    Wv = similar(w)
+    mu = similar(w)
+    for outer it in 1:maxiter
+        mul_eta = X * b
+        @inbounds for i in eachindex(mu)
+            mu[i] = linkinv(family, mul_eta[i])
+            Wv[i] = w[i] * varfun(family, mu[i])
+        end
+        A = X' * (Wv .* X)
+        sc = X' * (w .* (yv .- mu))
+        step = try
+            Symmetric(A) \ sc
+        catch err
+            err isa LinearAlgebra.SingularException || rethrow()
+            error("information matrix is singular at IRLS iteration $it. " *
+                  "Usual cause is a collinear or constant column; check for a " *
+                  "factor level with no observations in this subset.")
+        end
+        b .+= step
+        if maximum(abs, step) < tol
+            converged = true
+            break
+        end
+    end
+    return b, converged, it
+end
+
+# Taylor: the influence-function sandwich.
+function _glm_vcov(des::SurveyDesign, X, yv, w, keep, b, family; kwargs...)
+    eta = X * b
+    mu = linkinv.(Ref(family), eta)
+    Wv = w .* varfun.(Ref(family), mu)
+    A = Symmetric(X' * (Wv .* X))
+    U = (w .* (yv .- mu)) .* X          # n x p influence contributions
+    Vu = vcov_influence(des, U)
+    Ainv = inv(A)
+    V = Ainv * Vu * Ainv
+    return (V .+ V') ./ 2               # enforce symmetry against roundoff
+end
+
+# Replicate: refit with every replicate weight, starting from the full-sample
+# estimate, as R's svyglm.svyrep.design does.
+function _glm_vcov(des::ReplicateDesign, X, yv, w, keep, b, family;
+                   maxiter::Int = 25, tol::Real = 1e-10)
+    R = nreplicates(des)
+    B = zeros(R, length(b))
+    for r in 1:R
+        wr = des.repweights[:, r] .* keep
+        if all(iszero, wr)
+            B[r, :] .= NaN
+            continue
+        end
+        B[r, :], _, _ = _irls(X, yv, wr, family, b; maxiter = maxiter, tol = tol)
+    end
+    return _svrvar(des, B, b)
+end
+
+function svyglm(des::AbstractSurveyDesign, y::Symbol, terms::AbstractVector;
                 family::SurveyFamily = Binomial(),
                 refs::Dict{Symbol,<:Any} = Dict{Symbol,Any}(),
                 subset = nothing,
@@ -317,48 +379,8 @@ function svyglm(des::SurveyDesign, y::Symbol, terms::AbstractVector;
     p = size(X, 2)
     n > p || error("only $n complete cases for $p coefficients")
 
-    # ---- IRLS ----
-    b = zeros(p)
-    converged = false
-    it = 0
-    Wv = similar(w)
-    mu = similar(w)
-    for outer it in 1:maxiter
-        mul_eta = X * b
-        @inbounds for i in eachindex(mu)
-            mu[i] = linkinv(family, mul_eta[i])
-            Wv[i] = w[i] * varfun(family, mu[i])
-        end
-        A = X' * (Wv .* X)
-        sc = X' * (w .* (yv .- mu))
-        step = try
-            Symmetric(A) \ sc
-        catch err
-            err isa LinearAlgebra.SingularException || rethrow()
-            error("information matrix is singular at IRLS iteration $it. " *
-                  "Usual cause is a collinear or constant column; check for a " *
-                  "factor level with no observations in this subset.")
-        end
-        b .+= step
-        if maximum(abs, step) < tol
-            converged = true
-            break
-        end
-    end
-
-    # ---- sandwich ----
-    eta = X * b
-    @inbounds for i in eachindex(mu)
-        mu[i] = linkinv(family, eta[i])
-        Wv[i] = w[i] * varfun(family, mu[i])
-    end
-    A = Symmetric(X' * (Wv .* X))
-    U = (w .* (yv .- mu)) .* X          # n x p influence contributions
-    Vu = vcov_influence(des, U)
-
-    Ainv = inv(A)
-    V = Ainv * Vu * Ainv
-    V = (V .+ V') ./ 2                  # enforce symmetry against roundoff
+    b, converged, it = _irls(X, yv, w, family, zeros(p); maxiter = maxiter, tol = tol)
+    V = _glm_vcov(des, X, yv, w, keep, b, family; maxiter = maxiter, tol = tol)
     se = sqrt.(max.(diag(V), 0.0))
 
     dfd = subset === nothing ? degf(des) : degf(des, subset)

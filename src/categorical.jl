@@ -125,7 +125,7 @@ DataFrame(svymean(des, :education))
 deff(svymean(des, :wealth); method = :replace)   # normalized weights
 ```
 """
-function svymean_categorical(d::SurveyDesign, var::Symbol; domain = nothing)
+function svymean_categorical(d::AbstractSurveyDesign, var::Symbol; domain = nothing)
     col  = d.data[!, var]
     keep = _mask(d, col, domain)
     lv   = _levels(col)
@@ -143,8 +143,7 @@ function svymean_categorical(d::SurveyDesign, var::Symbol; domain = nothing)
     end
 
     phat = vec(sum(w .* M, dims = 1)) ./ W
-    U = (w .* (M .- phat')) ./ W
-    V = vcov_influence(d, U)
+    V = _vcov_means(d, M, keep)
     V = (V .+ V') ./ 2                       # symmetry against roundoff
 
     n = count(keep)

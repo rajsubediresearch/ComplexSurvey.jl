@@ -239,7 +239,57 @@ coeftable(m)
 waldtest(m, :race_eth)
 ```
 """
-function svycoxph(des::SurveyDesign, time::Symbol, event::Symbol,
+# Newton-Raphson on the weighted partial likelihood.
+function _cox_fit(y, delta, X, w, ties, b0; maxiter::Int = 30, tol::Real = 1e-10)
+    p = size(X, 2)
+    b = copy(b0)
+    converged = false
+    it = 0
+    for outer it in 1:maxiter
+        U, I = _cox_score_info(y, delta, X, w, b, ties)
+        step = Symmetric(I) \ U
+        b .+= step
+        if maximum(abs, step) < tol
+            converged = true
+            break
+        end
+    end
+    _, Ifinal = _cox_score_info(y, delta, X, w, b, ties)
+    return b, Ifinal, converged, it
+end
+
+# Taylor: weighted dfbeta residuals through the design.
+function _cox_vcov(des::SurveyDesign, idx, y, delta, X, w, b, Ifinal, ties; kwargs...)
+    p = length(b)
+    dfb_sub = _cox_dfbeta(y, delta, X, w, b, Ifinal, ties)
+    # Influence is zero for rows outside the analysis set, exactly as for every
+    # other estimator here -- the design is not rebuilt, so all PSUs still
+    # enter the variance sum.
+    U = zeros(nobs(des), p)
+    @inbounds for (k, i) in enumerate(idx), j in 1:p
+        U[i, j] = dfb_sub[k, j]
+    end
+    V = vcov_influence(des, U)
+    return (V .+ V') ./ 2
+end
+
+# Replicate: refit with every replicate weight from the full-sample estimate,
+# as R's svycoxph.svyrep.design does -- including its 1e-10 added to every
+# weight, because coxph refuses zero weights. That keeps zero-weight rows in
+# the risk sets and in Efron's count of tied deaths, which is what R does.
+function _cox_vcov(des::ReplicateDesign, idx, y, delta, X, w, b, Ifinal, ties;
+                   maxiter::Int = 30, tol::Real = 1e-10)
+    R = nreplicates(des)
+    B = zeros(R, length(b))
+    s = sum(des.weights) / nobs(des)
+    for r in 1:R
+        wr = des.repweights[idx, r] ./ s .+ 1e-10
+        B[r, :], _, _, _ = _cox_fit(y, delta, X, wr, ties, b; maxiter = maxiter, tol = tol)
+    end
+    return _svrvar(des, B, b)
+end
+
+function svycoxph(des::AbstractSurveyDesign, time::Symbol, event::Symbol,
                   terms::AbstractVector;
                   ties::Symbol = :efron,
                   refs::Dict{Symbol,<:Any} = Dict{Symbol,Any}(),
@@ -278,34 +328,10 @@ function svycoxph(des::SurveyDesign, time::Symbol, event::Symbol,
     w = wfull ./ (sum(wfull) / n)
 
     p = size(X, 2)
-    b = zeros(p)
-    converged = false
-    it = 0
-    Ifinal = zeros(p, p)
-    for outer it in 1:maxiter
-        U, I = _cox_score_info(y, delta, X, w, b, ties)
-        step = Symmetric(I) \ U
-        b .+= step
-        Ifinal = I
-        if maximum(abs, step) < tol
-            converged = true
-            break
-        end
-    end
-    _, Ifinal = _cox_score_info(y, delta, X, w, b, ties)
-
-    dfb_sub = _cox_dfbeta(y, delta, X, w, b, Ifinal, ties)
-
-    # Influence is zero for rows outside the analysis set, exactly as for every
-    # other estimator here -- the design is not rebuilt, so all PSUs still
-    # enter the variance sum.
-    U = zeros(nobs(des), p)
-    @inbounds for (k, i) in enumerate(idx), j in 1:p
-        U[i, j] = dfb_sub[k, j]
-    end
-
-    V = vcov_influence(des, U)
-    V = (V .+ V') ./ 2
+    b, Ifinal, converged, it = _cox_fit(y, delta, X, w, ties, zeros(p);
+                                        maxiter = maxiter, tol = tol)
+    V = _cox_vcov(des, idx, y, delta, X, w, b, Ifinal, ties;
+                  maxiter = maxiter, tol = tol)
 
     naive = inv(Symmetric(Ifinal))
     dfd = subset === nothing ? degf(des) : degf(des, subset)
