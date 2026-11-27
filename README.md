@@ -151,6 +151,9 @@ svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
 | `SurveyDesign` | stratified, single-stage, auto-nested PSUs; `lonely_psu =` for single-PSU strata (all five of R's options) |
 | `ReplicateDesign` | replicate weights: BRR, Fay, JK1, JKn, bootstrap, ACS / successive difference, JK2, other — R's `svrepdesign`. Every estimator below works on it |
 | `as_replicate` | jackknife (JKn) replicate weights from a `SurveyDesign` |
+| `postStratify`, `rake`, `calibrate` | weights adjusted to population totals — post-stratification, raking, and linear / raking / bounded-logit calibration — with the variance adjusted as R adjusts it; on replicate designs every replicate is re-weighted |
+| `svykm` | survey-weighted survival curves; with `se = true`, R's design-based standard errors (also on replicate designs, where R has none), `confint` and survival-time `quantile`s |
+| `svyolr` | proportional-odds (ordinal logistic) regression, R's parameterisation |
 | `svymean`, `svytotal`, `svyprop` | with `domain =` subpopulation estimation |
 | `svymean` on a categorical | one row per level plus their joint covariance |
 | `svyquantile`, `svymedian` | Woodruff intervals, R's default quantile rule |
@@ -172,10 +175,10 @@ so output can be diffed against `survey` line by line.
 
 ## Not implemented
 
-Two-phase and multiphase designs, calibration / raking / post-stratification,
-PPS sampling without replacement, survey-weighted
-Kaplan-Meier (`svykm`), ordinal regression (`svyolr`), small-area estimation,
-dual-frame designs.
+Two-phase and multiphase designs, PPS sampling without replacement,
+calibration within clusters (R's `stage =`) and trimmed or aggregated
+calibration, `svyolr` link functions other than logistic, small-area
+estimation, dual-frame designs.
 Use R's `survey` (or call it through `RCall.jl`) for any of these.
 
 Multistage designs are out of scope by construction: NHANES public-use files are
@@ -346,6 +349,24 @@ ends after one step — stopping later moves standard errors in the fourth digit
 R's default, except for ACS weights, where the Census formula centres on the
 full-sample estimate.
 
+### Survival curves, ordinal models, calibration
+
+`svykm`, `svyolr`, `postStratify`, `rake` and `calibrate` were checked against R
+on the NHANES fixtures, on both the Taylor design and its JKn replicate
+version: every point of the survival curves and of their variances, the
+pointwise intervals and survival quantiles, two ordinal models (education;
+BMI category) and, after each of the five weighting methods, a mean, a
+total, a subgroup mean, the race/ethnicity proportions and a logistic
+regression. Two places needed care. R's `svyolr` fits by BFGS with a
+finite-difference Hessian, accurate to four or five digits by default, so the
+reference was computed with its optimiser tightened; this package uses
+Newton's method with exact derivatives. And each of R's three weighting
+methods corrects the variance differently — post-stratification removes
+post-stratum means weighted by the old weights, raking applies ten rounds of
+*unweighted* centring using each margin's weights from the final pass, and
+calibration takes residuals from the calibration regression — so each is
+reproduced separately rather than through one general formula.
+
 ### What validating against real data actually caught
 
 Unit tests on synthetic data would have missed all of this. Each bug below
@@ -398,6 +419,16 @@ the hard way:
 - **R's `svypredmeans` fails on replicate designs** in `survey` 4.5 ("invalid
   subscript type 'list'"). `svypredmeans` here works on both; its replicate
   results were checked against R's algorithm run step by step.
+- **R's `svyolr` fails on replicate designs** ("initial value in 'vmmin' is
+  not finite"): it hands `MASS::polr` the raw weights, and with population-
+  scale weights `polr`'s starting values break down. `svyolr` here works on
+  both; its replicate results were checked against `polr` refits on rescaled
+  weights.
+- **After calibrating a replicate design, R's degrees of freedom depend on the
+  method.** R recomputes the rank-based df after post-stratification, raking
+  and unbounded linear calibration, but keeps the previous value after raking-
+  or logit-type `calibrate`. This package does the same, so results match R;
+  the inconsistency is R's.
 - **Perfect separation is not handled specially.** Coefficients for an
   outcome-homogeneous level diverge and the fit reports `converged = false`,
   exactly as in R. Estimates for the other terms remain usable, but if you want

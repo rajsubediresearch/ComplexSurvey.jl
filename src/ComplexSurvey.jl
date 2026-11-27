@@ -40,6 +40,9 @@ export
     svyglm, SurveyGLM, SurveyFamily, Binomial, Poisson, Gaussian,
     designmatrix, waldtest, WaldTest,
     svycoxph, SurveyCoxPH, naive_vcov,
+    svykm, SurveyKM, svyolr, SurveyOLR,
+    # weight adjustment
+    postStratify, rake, calibrate,
     # hypothesis tests
     svychisq, SurveyChisq, svyttest, SurveyTTest,
     # re-exported StatsAPI generics
@@ -61,5 +64,8 @@ include("cox.jl")
 include("tests.jl")
 include("contrast.jl")
 include("predmeans.jl")
+include("calibrate.jl")
+include("km.jl")
+include("olr.jl")
 
 end # module

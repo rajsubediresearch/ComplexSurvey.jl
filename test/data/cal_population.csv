@@ -1,0 +1,18 @@
+"table","level","total"
+"age","20-39",88130709.4739456
+"age","40-59",81818602.0536843
+"age","60-79",57172233.0228147
+"age","80+",11512332.3843649
+"sex","Female",124297779.518877
+"sex","Male",117057132.168263
+"race","Mexican American",22162774.808908
+"race","Non-Hispanic Asian",13707111.363249
+"race","Non-Hispanic Black",28078980.1981369
+"race","Non-Hispanic White",150677638.51259
+"race","Other Hispanic",16332637.2499305
+"race","Other/Multiracial",10395769.5543258
+"cal","(Intercept)",241354911.68714
+"cal","age_grp40-59",82751542.7678647
+"cal","age_grp60-79",57824142.2777858
+"cal","age_grp80+",11643602.3318702
+"cal","sexMale",117057132.168263

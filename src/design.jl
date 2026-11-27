@@ -55,7 +55,13 @@ struct SurveyDesign <: AbstractSurveyDesign
     nstrata::Int
     npsu::Int
     lonely_psu::Symbol        # :fail, :certainty, :remove, :adjust or :average
+    # variance adjustments from postStratify / rake / calibrate, applied in
+    # order to the influence matrix before it is collapsed to PSU totals
+    adjustments::Vector{Any}
 end
+
+SurveyDesign(data, strata, psu, psu_stratum, weights, nstrata, npsu, lonely_psu) =
+    SurveyDesign(data, strata, psu, psu_stratum, weights, nstrata, npsu, lonely_psu, Any[])
 
 const LONELY_PSU_OPTIONS = (:fail, :certainty, :remove, :adjust, :average)
 
@@ -172,6 +178,8 @@ function Base.show(io::IO, d::SurveyDesign)
     println(io, "  PSUs:         ", d.npsu)
     println(io, "  df:           ", degf(d))
     print(io,   "  sum(weights): ", sum(d.weights))
+    isempty(d.adjustments) ||
+        print(io, "\n  weights adjusted by: ", join(_adjname.(d.adjustments), ", "))
     k = nsingleton(d)
     k > 0 && print(io, "\n  single-PSU strata: ", k, " (lonely_psu = :", d.lonely_psu, ")")
 end

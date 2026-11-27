@@ -43,6 +43,12 @@ function vcov_influence(d::SurveyDesign, U::AbstractMatrix)
     n, p = size(U)
     n == nobs(d) || throw(DimensionMismatch(
         "influence matrix has $n rows, design has $(nobs(d))"))
+    if !isempty(d.adjustments)
+        U = Matrix{Float64}(U)
+        for adj in d.adjustments
+            _adjust!(U, adj)
+        end
+    end
 
     # collapse influence contributions to PSU totals
     z = zeros(Float64, d.npsu, p)
