@@ -23,11 +23,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # '1.9' is the floor declared in Project.toml [compat]. It has never
-          # been verified locally -- this job is what makes that claim honest.
-          # If it fails, raise the compat bound rather than deleting the job.
-          - version: '1.9'
-            os: ubuntu-latest
+          # 'lts' (1.10) is the floor declared in Project.toml [compat]. The
+          # floor was 1.9 until v0.4.0; Julia 1.9 binaries no longer start on
+          # current ubuntu-latest (glibc refuses libopenlibm's executable
+          # stack), and 1.9 is past end of life, so the floor was raised.
           - version: 'lts'
             os: ubuntu-latest
           - version: '1'

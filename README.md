@@ -17,7 +17,7 @@ with deliberately different design structures — pooled NHANES 2015–2018
 Nepal DHS 2022 individual recode (14 strata, 476 PSUs, 30–43 per stratum,
 462 design df, n = 14,845).
 
-Tested on Julia 1.9, LTS, and current, across Linux, Windows, and macOS.
+Tested on Julia 1.10 (LTS) and current, across Linux, Windows, and macOS.
 
 ## Why this and not Survey.jl
 
@@ -296,7 +296,7 @@ at full printed precision from a complete NHANES analysis:
 - both design-effect conventions, including the algebraic identity between
   them and the normalized-weight case where the default is undefined
 
-CI covers Julia 1.9, LTS, and current, on Linux, Windows, and macOS.
+CI covers Julia 1.10 (LTS) and current, on Linux, Windows, and macOS.
 
 ### A second design family
 
