@@ -3,9 +3,31 @@
 # =====================================================================
 
 """
-    SurveyDesign(data; strata, psu, weights)
+    SurveyDesign(data; strata, psu, weights, lonely_psu = :fail)
 
 A stratified, single-stage, with-replacement survey design.
+
+`lonely_psu` says what to do with strata that contain a single PSU, which
+have no within-stratum variance to estimate. The options and their results
+match R's `options(survey.lonely.psu = ...)`:
+
+| option       | single-PSU stratum contributes                                   |
+|:-------------|:-----------------------------------------------------------------|
+| `:fail`      | nothing -- construction errors (R's default)                     |
+| `:certainty` | zero (treated as sampled with certainty)                         |
+| `:remove`    | zero (identical to `:certainty` for the variance, as in R)       |
+| `:adjust`    | its PSU total centred on the grand mean of all PSU totals        |
+| `:average`   | the average of the other strata (total variance scaled up)       |
+
+`:adjust` is the conservative choice most analysts use; `:certainty` is
+right only when the stratum really was a certainty selection. Designs in
+which every stratum has two or more PSUs (NHANES, most DHS surveys) are
+unaffected by this setting.
+
+As in R with its default `survey.adjust.domain.lonely = FALSE`, a stratum
+that has several PSUs but only one inside a domain is *not* treated as
+lonely: the out-of-domain PSUs contribute zeros, which is the standard
+domain estimator.
 
 PSU identifiers are automatically nested within strata, so the recycled
 `SDMVPSU` codes (1, 2) that NHANES uses are handled correctly without a
@@ -24,9 +46,16 @@ struct SurveyDesign
     weights::Vector{Float64}
     nstrata::Int
     npsu::Int
+    lonely_psu::Symbol        # :fail, :certainty, :remove, :adjust or :average
 end
 
-function SurveyDesign(data::DataFrame; strata::Symbol, psu::Symbol, weights::Symbol)
+const LONELY_PSU_OPTIONS = (:fail, :certainty, :remove, :adjust, :average)
+
+function SurveyDesign(data::DataFrame; strata::Symbol, psu::Symbol, weights::Symbol,
+                      lonely_psu::Symbol = :fail)
+    lonely_psu in LONELY_PSU_OPTIONS || throw(ArgumentError(
+        "lonely_psu = :$lonely_psu; must be one of " *
+        join(string.(":", LONELY_PSU_OPTIONS), ", ")))
     hraw = data[!, strata]
     iraw = data[!, psu]
     wraw = data[!, weights]
@@ -52,7 +81,37 @@ function SurveyDesign(data::DataFrame; strata::Symbol, psu::Symbol, weights::Sym
         psu_stratum[p[r]] = h[r]
     end
 
-    SurveyDesign(data, h, p, psu_stratum, w, length(hkeys), length(pkeys))
+    H = length(hkeys)
+    npsu_h = zeros(Int, H)
+    for s in psu_stratum
+        npsu_h[s] += 1
+    end
+    single = findall(==(1), npsu_h)
+    if lonely_psu === :fail && !isempty(single)
+        shown = join(string.(hkeys[single[1:min(end, 5)]]), ", ")
+        more = length(single) > 5 ? ", ..." : ""
+        throw(ArgumentError(
+            "$(length(single)) stratum/strata of $strata have a single PSU " *
+            "($shown$more), so their variance cannot be estimated. Choose how " *
+            "to handle them with `lonely_psu =` :adjust (conservative; " *
+            "the usual choice), :average, :certainty or :remove. " *
+            "These match R's options(survey.lonely.psu = ...)."))
+    end
+
+    SurveyDesign(data, h, p, psu_stratum, w, H, length(pkeys), lonely_psu)
+end
+
+"""
+    nsingleton(d)
+
+Number of strata in the design that contain a single PSU.
+"""
+function nsingleton(d::SurveyDesign)
+    cnt = zeros(Int, d.nstrata)
+    for s in d.psu_stratum
+        cnt[s] += 1
+    end
+    return count(==(1), cnt)
 end
 
 nobs(d::SurveyDesign) = nrow(d.data)
@@ -105,4 +164,6 @@ function Base.show(io::IO, d::SurveyDesign)
     println(io, "  PSUs:         ", d.npsu)
     println(io, "  df:           ", degf(d))
     print(io,   "  sum(weights): ", sum(d.weights))
+    k = nsingleton(d)
+    k > 0 && print(io, "\n  single-PSU strata: ", k, " (lonely_psu = :", d.lonely_psu, ")")
 end

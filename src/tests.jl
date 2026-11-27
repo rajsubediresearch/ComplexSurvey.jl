@@ -106,8 +106,7 @@ function svychisq(d::SurveyDesign, rowvar::Symbol, colvar::Symbol;
 
     if statistic === :Wald
         M = hcat(mm, mr, mc, Float64.(keep))
-        Vt, lonely = vcov_influence(d, w .* M)
-        lonely > 0 && @warn "$lonely stratum/strata with a single PSU"
+        Vt = vcov_influence(d, w .* M)
         t = vec(sum(w .* M, dims = 1))
         cell = t[1:nr*nc]
         R = t[nr*nc+1 : nr*nc+nr]
@@ -134,8 +133,7 @@ function svychisq(d::SurveyDesign, rowvar::Symbol, colvar::Symbol;
 
     # ---- Rao-Scott ----
     U = (w .* (mm .- phat')) ./ W
-    V, lonely = vcov_influence(d, U)
-    lonely > 0 && @warn "$lonely stratum/strata with a single PSU"
+    V = vcov_influence(d, U)
 
     # interaction columns made orthogonal to the main-effect columns
     X1 = hcat(ones(nr * nc),
@@ -227,8 +225,7 @@ function svyttest(d::SurveyDesign, var::Symbol, by::Symbol; level::Real = 0.95)
     b = A \ (X' * (w .* y))
     r = y .- X * b
     U = (w .* r) .* X
-    Vu, lonely = vcov_influence(d, U)
-    lonely > 0 && @warn "$lonely stratum/strata with a single PSU"
+    Vu = vcov_influence(d, U)
     Ai = inv(A)
     V = Ai * Vu * Ai
     se = sqrt(max(V[2, 2], 0.0))

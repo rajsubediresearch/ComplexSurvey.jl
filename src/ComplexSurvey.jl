@@ -28,7 +28,7 @@ import StatsAPI: coef, coefnames, coeftable, confint, nobs,
 
 export
     # design
-    SurveyDesign, degf,
+    SurveyDesign, degf, nsingleton,
     # estimates
     SurveyEstimate, estimate, deff,
     # estimators

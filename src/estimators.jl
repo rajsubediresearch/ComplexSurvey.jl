@@ -65,8 +65,7 @@ function svymean(d::SurveyDesign, var::Symbol; domain = nothing)
     mu = sum(w .* dv .* yv) / W
 
     U = reshape((w .* dv .* (yv .- mu)) ./ W, :, 1)
-    V, lonely = vcov_influence(d, U)
-    lonely > 0 && @warn "$lonely stratum/strata with a single PSU; variance may be understated"
+    V = vcov_influence(d, U)
 
     n = count(keep)
     vbar = sum(w .* dv .* (yv .- mu) .^ 2) / W       # design-weighted variance
@@ -95,8 +94,7 @@ function svytotal(d::SurveyDesign, var::Symbol; domain = nothing)
 
     tot = sum(w .* dv .* yv)
     U = reshape(w .* dv .* yv, :, 1)
-    V, lonely = vcov_influence(d, U)
-    lonely > 0 && @warn "$lonely stratum/strata with a single PSU; variance may be understated"
+    V = vcov_influence(d, U)
 
     n = count(keep)
     W = sum(w .* dv)

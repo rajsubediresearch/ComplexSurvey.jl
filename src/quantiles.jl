@@ -146,8 +146,7 @@ function svyquantile(d::SurveyDesign, var::Symbol, p; domain = nothing,
         ind = Float64[(keep[i] && x[i] <= qhat) ? 1.0 : 0.0 for i in eachindex(x)]
         phat = sum(w .* ind) / W
         U = reshape((w .* (ind .- phat)) ./ W, :, 1)
-        V, lonely = vcov_influence(d, U)
-        lonely > 0 && @warn "$lonely stratum/strata with a single PSU"
+        V = vcov_influence(d, U)
         se_p = sqrt(max(V[1, 1], 0.0))
 
         plo = phat - tcrit * se_p

@@ -1,0 +1,58 @@
+"option","quantity","term","estimate","se"
+"fail","errors","",1,NA
+"certainty","svymean","bmi",29.6075160012338,0.182033076384158
+"certainty","svytotal","htn",114606366.050524,3962478.68504935
+"certainty","svymean_cat","Mexican American",0.0889254704611291,0.0120707206438358
+"certainty","svymean_cat","Non-Hispanic Asian",0.0581569416221427,0.00809481018203607
+"certainty","svymean_cat","Non-Hispanic Black",0.112725408008768,0.0127272367992688
+"certainty","svymean_cat","Non-Hispanic White",0.63074817596005,0.0217343536959507
+"certainty","svymean_cat","Other Hispanic",0.0682149834600253,0.00777704783133772
+"certainty","svymean_cat","Other/Multiracial",0.0412290204878829,0.00350159392668366
+"certainty","domain_female","bmi",29.8023022059887,0.233826369136414
+"certainty","svyby_sex","Female",29.8023022059887,0.233826369136414
+"certainty","svyby_sex","Male",29.3959619734007,0.191241938351456
+"certainty","svyglm","(Intercept)",-5.13737075929017,0.173979555449504
+"certainty","svyglm","age",0.0592080692285892,0.00191576016567969
+"certainty","svyglm","bmi",0.0789583094542419,0.00513198849541381
+"remove","svymean","bmi",29.6075160012338,0.182033076384158
+"remove","svytotal","htn",114606366.050524,3962478.68504935
+"remove","svymean_cat","Mexican American",0.0889254704611291,0.0120707206438358
+"remove","svymean_cat","Non-Hispanic Asian",0.0581569416221427,0.00809481018203607
+"remove","svymean_cat","Non-Hispanic Black",0.112725408008768,0.0127272367992688
+"remove","svymean_cat","Non-Hispanic White",0.63074817596005,0.0217343536959507
+"remove","svymean_cat","Other Hispanic",0.0682149834600253,0.00777704783133772
+"remove","svymean_cat","Other/Multiracial",0.0412290204878829,0.00350159392668366
+"remove","domain_female","bmi",29.8023022059887,0.233826369136414
+"remove","svyby_sex","Female",29.8023022059887,0.233826369136414
+"remove","svyby_sex","Male",29.3959619734007,0.191241938351456
+"remove","svyglm","(Intercept)",-5.13737075929017,0.173979555449504
+"remove","svyglm","age",0.0592080692285892,0.00191576016567969
+"remove","svyglm","bmi",0.0789583094542419,0.00513198849541381
+"adjust","svymean","bmi",29.6075160012338,0.19245060390991
+"adjust","svytotal","htn",114606366.050524,4112539.49041487
+"adjust","svymean_cat","Mexican American",0.0889254704611291,0.013315080218669
+"adjust","svymean_cat","Non-Hispanic Asian",0.0581569416221427,0.00829161424778435
+"adjust","svymean_cat","Non-Hispanic Black",0.112725408008768,0.0132524231858675
+"adjust","svymean_cat","Non-Hispanic White",0.63074817596005,0.0234514019824592
+"adjust","svymean_cat","Other Hispanic",0.0682149834600253,0.00796818464435009
+"adjust","svymean_cat","Other/Multiracial",0.0412290204878829,0.00353538007652215
+"adjust","domain_female","bmi",29.8023022059887,0.241065944199526
+"adjust","svyby_sex","Female",29.8023022059887,0.241065944199526
+"adjust","svyby_sex","Male",29.3959619734007,0.202724791568678
+"adjust","svyglm","(Intercept)",-5.13737075929017,0.177846585314918
+"adjust","svyglm","age",0.0592080692285892,0.00192105135770951
+"adjust","svyglm","bmi",0.0789583094542419,0.00531026351361802
+"average","svymean","bmi",29.6075160012338,0.191879710287115
+"average","svytotal","htn",114606366.050524,4176819.27487498
+"average","svymean_cat","Mexican American",0.0889254704611291,0.0127236567447117
+"average","svymean_cat","Non-Hispanic Asian",0.0581569416221427,0.0085326791339854
+"average","svymean_cat","Non-Hispanic Black",0.112725408008768,0.0134156855353335
+"average","svymean_cat","Non-Hispanic White",0.63074817596005,0.0229100203836343
+"average","svymean_cat","Other Hispanic",0.0682149834600253,0.00819772820636674
+"average","svymean_cat","Other/Multiracial",0.0412290204878829,0.00369100408311101
+"average","domain_female","bmi",29.8023022059887,0.246474634492789
+"average","svyby_sex","Female",29.8023022059887,0.246474634492789
+"average","svyby_sex","Male",29.3959619734007,0.201586703112036
+"average","svyglm","(Intercept)",-5.13737075929017,0.183390553841331
+"average","svyglm","age",0.0592080692285892,0.00201938852472311
+"average","svyglm","bmi",0.0789583094542419,0.00540959085709607

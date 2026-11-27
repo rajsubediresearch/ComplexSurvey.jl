@@ -23,8 +23,21 @@ were dropped for missingness. That is exactly what makes subpopulation
 variances correct, and it is the most common thing to get wrong when
 reimplementing this.
 
-Returns `(V, lonely)` where `lonely` is the number of strata with fewer
-than two PSUs; those contribute nothing and the caller should warn.
+Strata with a single PSU are handled according to `d.lonely_psu`,
+following R's `survey.lonely.psu` (as implemented in survey's C++
+variance code, the default path in survey >= 4.2):
+
+- `:certainty`, `:remove` -- the stratum contributes nothing. (R treats the
+  two identically for variance.)
+- `:adjust` -- the lonely PSU total is centred on the grand mean of PSU
+  totals across *all* strata, `sum(z) / npsu`, with no `n/(n-1)` factor.
+  For a mean or a regression the influence sums to zero, so this is just
+  `z^2`; for a total it is not.
+- `:average` -- the variance from the non-singleton strata is scaled up by
+  `H / (H - n_singleton)`.
+
+`:fail` never reaches here: the design constructor refuses it when a
+singleton stratum exists.
 """
 function vcov_influence(d::SurveyDesign, U::AbstractMatrix)
     n, p = size(U)
@@ -46,18 +59,33 @@ function vcov_influence(d::SurveyDesign, U::AbstractMatrix)
         push!(members[d.psu_stratum[i]], i)
     end
 
+    method = d.lonely_psu
+    grand = method === :adjust ? vec(sum(z, dims = 1)) ./ d.npsu : nothing
+
     V = zeros(Float64, p, p)
-    lonely = 0
+    nsingle = 0
     for hh in 1:d.nstrata
         idx = members[hh]
         nh = length(idx)
         if nh < 2
-            lonely += 1
+            nsingle += 1
+            if method === :adjust
+                zc = vec(z[idx[1], :]) .- grand
+                V .+= zc * zc'
+            elseif method === :fail
+                # unreachable through the public constructor; kept as a guard
+                error("stratum $hh has a single PSU and lonely_psu = :fail")
+            end
             continue
         end
         Z = @view z[idx, :]
         Zc = Z .- mean(Z, dims = 1)
         V .+= (nh / (nh - 1)) .* (Zc' * Zc)
     end
-    return V, lonely
+
+    if method === :average && nsingle > 0
+        nok = d.nstrata - nsingle
+        V .*= nok > 0 ? d.nstrata / nok : NaN
+    end
+    return V
 end

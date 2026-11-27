@@ -354,8 +354,7 @@ function svyglm(des::SurveyDesign, y::Symbol, terms::AbstractVector;
     end
     A = Symmetric(X' * (Wv .* X))
     U = (w .* (yv .- mu)) .* X          # n x p influence contributions
-    Vu, lonely = vcov_influence(des, U)
-    lonely > 0 && @warn "$lonely stratum/strata with a single PSU; variance may be understated"
+    Vu = vcov_influence(des, U)
 
     Ainv = inv(A)
     V = Ainv * Vu * Ainv

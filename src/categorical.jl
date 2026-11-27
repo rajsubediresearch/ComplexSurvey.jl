@@ -144,8 +144,7 @@ function svymean_categorical(d::SurveyDesign, var::Symbol; domain = nothing)
 
     phat = vec(sum(w .* M, dims = 1)) ./ W
     U = (w .* (M .- phat')) ./ W
-    V, lonely = vcov_influence(d, U)
-    lonely > 0 && @warn "$lonely stratum/strata with a single PSU; variance may be understated"
+    V = vcov_influence(d, U)
     V = (V .+ V') ./ 2                       # symmetry against roundoff
 
     n = count(keep)

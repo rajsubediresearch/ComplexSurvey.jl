@@ -304,8 +304,7 @@ function svycoxph(des::SurveyDesign, time::Symbol, event::Symbol,
         U[i, j] = dfb_sub[k, j]
     end
 
-    V, lonely = vcov_influence(des, U)
-    lonely > 0 && @warn "$lonely stratum/strata with a single PSU; variance may be understated"
+    V = vcov_influence(des, U)
     V = (V .+ V') ./ 2
 
     naive = inv(Symmetric(Ifinal))

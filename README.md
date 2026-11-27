@@ -148,7 +148,7 @@ svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
 
 | | |
 |---|---|
-| `SurveyDesign` | stratified, single-stage, auto-nested PSUs |
+| `SurveyDesign` | stratified, single-stage, auto-nested PSUs; `lonely_psu =` for single-PSU strata (all five of R's options) |
 | `svymean`, `svytotal`, `svyprop` | with `domain =` subpopulation estimation |
 | `svymean` on a categorical | one row per level plus their joint covariance |
 | `svyquantile`, `svymedian` | Woodruff intervals, R's default quantile rule |
@@ -177,10 +177,10 @@ Multistage designs are out of scope by construction: NHANES public-use files are
 single-stage, and the second stage contributes nothing to the variance under
 with-replacement sampling.
 
-## Seven conventions worth knowing
+## Eight conventions worth knowing
 
 These are the things that silently produce wrong numbers if you get them wrong.
-Most were a bug here before they were a paragraph. All seven are pinned by tests.
+Most were a bug here before they were a paragraph. All eight are pinned by tests.
 
 **Domain estimation zeroes, it does not subset.** Influence contributions outside
 the domain are set to zero while the full stratum/PSU structure is retained. All
@@ -240,6 +240,24 @@ lower it, because they never leave the design. This asymmetry is R's
 (`degf.survey.design2` counts units with nonzero weight), and reproducing it is
 what makes stratified output match. Note this affects only the reference
 distribution: every PSU still enters the variance sum.
+
+**Single-PSU strata are an error until you say what to do with them.** A
+stratum with one PSU has no within-stratum variance to estimate, and every
+answer is an assumption. Following R, whose default is `survey.lonely.psu =
+"fail"`, `SurveyDesign` refuses such a design and names the strata; pass
+`lonely_psu =` to choose. `:adjust` centres the lonely PSU on the grand mean
+and is the conservative usual choice; `:average` gives the stratum the mean
+variance of the others; `:certainty` and `:remove` let it contribute nothing,
+which understates the variance unless it really was a certainty selection.
+Each is validated against R on an NHANES fixture with three strata cut to one
+PSU — on `bmi` the SE moves from 0.182 (`:certainty`) to 0.192 (`:adjust`).
+Versions before 0.4 silently did `:certainty`. Designs where every stratum has
+two or more PSUs, NHANES and most DHS surveys among them, are unaffected.
+
+```julia
+des = SurveyDesign(df; strata = :stratum, psu = :psu, weights = :wt,
+                   lonely_psu = :adjust)
+```
 
 ## Validation
 
