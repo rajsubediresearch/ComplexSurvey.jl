@@ -94,7 +94,7 @@ end
 
 # Influence contributions of one domain estimate, for the joint covariance.
 # Same formulas as the estimators themselves.
-function _domain_influence(::typeof(svymean), d::SurveyDesign, var::Symbol, dom)
+function _domain_influence(::typeof(svymean), d::TaylorDesign, var::Symbol, dom)
     y = d.data[!, var]
     eltype(skipmissing(y)) <: Real ||
         error("covmat = true needs a numeric variable; $var is not")
@@ -103,13 +103,13 @@ function _domain_influence(::typeof(svymean), d::SurveyDesign, var::Symbol, dom)
     return mu, (w .* (yv .- mu)) ./ W, count(keep)
 end
 
-function _domain_influence(::typeof(svytotal), d::SurveyDesign, var::Symbol, dom)
+function _domain_influence(::typeof(svytotal), d::TaylorDesign, var::Symbol, dom)
     y = d.data[!, var]
     keep = _mask(d, y, dom); yv = _numeric(y); w = d.weights .* keep
     return sum(w .* yv), w .* yv, count(keep)
 end
 
-function _domain_influence(::typeof(svyratio), d::SurveyDesign, var::Pair, dom)
+function _domain_influence(::typeof(svyratio), d::TaylorDesign, var::Pair, dom)
     R, U, keep = _ratio_parts(d, var.first, var.second, dom)
     return R, U, count(keep)
 end
@@ -157,7 +157,7 @@ function _svyby_joint(d::ReplicateDesign, var, bys, groups, masks, f)
                     "svyby($what by $(join(bys, " + ")); $(nameof(f)))")
 end
 
-function _svyby_joint(d::SurveyDesign, var, bys, groups, masks, f)
+function _svyby_joint(d::TaylorDesign, var, bys, groups, masks, f)
     G = length(groups)
     est = zeros(G); U = zeros(nobs(d), G); n = 0
     for (k, dom) in enumerate(masks)

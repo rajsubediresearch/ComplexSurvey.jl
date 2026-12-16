@@ -51,7 +51,7 @@ end
 svyratio(d::AbstractSurveyDesign, p::Pair{Symbol,Symbol}; domain = nothing) =
     svyratio(d, p.first, p.second; domain = domain)
 
-_ratio_var(d::SurveyDesign, num, den, keep, R, u) =
+_ratio_var(d::TaylorDesign, num, den, keep, R, u) =
     vcov_influence(d, reshape(u, :, 1))[1, 1]
 
 # replicate ratios: the ratio of the replicate totals, as R's svyratio does

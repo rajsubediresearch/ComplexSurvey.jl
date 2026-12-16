@@ -18,7 +18,7 @@ import DataAPI
 using LinearAlgebra
 using Statistics
 using StatsFuns: tdistinvcdf, tdistccdf, fdistccdf, chisqccdf,
-                 norminvcdf, normccdf
+                 norminvcdf, normccdf, normcdf, normpdf
 
 # Extend the StatsAPI generics rather than defining same-named functions.
 # Without this, `using StatsBase` alongside this package makes every one of
@@ -31,6 +31,7 @@ export
     # design
     SurveyDesign, degf, nsingleton,
     AbstractSurveyDesign, ReplicateDesign, as_replicate, nreplicates,
+    TwoPhaseDesign,
     # estimates
     SurveyEstimate, estimate, deff,
     # estimators
@@ -52,6 +53,7 @@ export
 
 include("design.jl")
 include("variance.jl")
+include("twophase.jl")
 include("replicate.jl")
 include("estimates.jl")
 include("estimators.jl")

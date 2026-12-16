@@ -259,7 +259,7 @@ function _cox_fit(y, delta, X, w, ties, b0; maxiter::Int = 30, tol::Real = 1e-10
 end
 
 # Taylor: weighted dfbeta residuals through the design.
-function _cox_vcov(des::SurveyDesign, idx, y, delta, X, w, b, Ifinal, ties; kwargs...)
+function _cox_vcov(des::TaylorDesign, idx, y, delta, X, w, b, Ifinal, ties; kwargs...)
     p = length(b)
     dfb_sub = _cox_dfbeta(y, delta, X, w, b, Ifinal, ties)
     # Influence is zero for rows outside the analysis set, exactly as for every

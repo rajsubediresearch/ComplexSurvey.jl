@@ -205,7 +205,7 @@ level-2 minus level-1.
 
 Inference uses `degf(design) - 1` df, matching R.
 """
-function svyttest(d::SurveyDesign, var::Symbol, by::Symbol; level::Real = 0.95)
+function svyttest(d::TaylorDesign, var::Symbol, by::Symbol; level::Real = 0.95)
     yc = d.data[!, var]
     gc = d.data[!, by]
     keep = .!ismissing.(yc) .& .!ismissing.(gc)

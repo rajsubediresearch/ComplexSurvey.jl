@@ -153,7 +153,8 @@ svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
 | `as_replicate` | jackknife (JKn) replicate weights from a `SurveyDesign` |
 | `postStratify`, `rake`, `calibrate` | weights adjusted to population totals — post-stratification, raking, and linear / raking / bounded-logit calibration — with the variance adjusted as R adjusts it; on replicate designs every replicate is re-weighted |
 | `svykm` | survey-weighted survival curves; with `se = true`, R's design-based standard errors (also on replicate designs, where R has none), `confint` and survival-time `quantile`s |
-| `svyolr` | proportional-odds (ordinal logistic) regression, R's parameterisation |
+| `svyolr` | cumulative-link ordinal regression, R's parameterisation: logistic (proportional odds), probit, cloglog, loglog, cauchit |
+| `TwoPhaseDesign` | two-phase designs — a cohort with a stratified random phase-2 subsample (case-cohort studies, validation substudies) — R's `twophase(method = "full")`; every estimator works on it, and `calibrate` adjusts phase 2 to phase-1 totals |
 | `svymean`, `svytotal`, `svyprop` | with `domain =` subpopulation estimation |
 | `svymean` on a categorical | one row per level plus their joint covariance |
 | `svyquantile`, `svymedian` | Woodruff intervals, R's default quantile rule |
@@ -175,10 +176,12 @@ so output can be diffed against `survey` line by line.
 
 ## Not implemented
 
-Two-phase and multiphase designs, PPS sampling without replacement,
-calibration within clusters (R's `stage =`) and trimmed or aggregated
-calibration, `svyolr` link functions other than logistic, small-area
-estimation, dual-frame designs.
+Multistage designs with finite-population corrections, and with them
+calibration within clusters (R's `calibrate(..., stage = 1)`, which only
+changes the variance through a second sampling stage); two-phase designs
+whose phase 1 is clustered, stratified or weighted, and R's `twophase`
+methods `"approx"` and `"simple"`; PPS sampling without replacement; trimmed
+or aggregated calibration; small-area estimation; dual-frame designs.
 Use R's `survey` (or call it through `RCall.jl`) for any of these.
 
 Multistage designs are out of scope by construction: NHANES public-use files are
@@ -367,6 +370,29 @@ post-stratum means weighted by the old weights, raking applies ten rounds of
 calibration takes residuals from the calibration regression — so each is
 reproduced separately rather than through one general formula.
 
+### Two-phase designs and ordinal links
+
+`TwoPhaseDesign` was checked on the survival package's National Wilms Tumor
+Study cohort (`nwtco`, 4,028 children): R's own case-cohort example (all
+relapses plus a random subcohort), a validation subsample with four strata
+and sampling fractions from 15% to 100%, and the case-cohort sample after
+linear and after raking calibration of phase 2 to phase-1 totals. Means,
+totals, ratios, category proportions, logistic regression and the Cox model
+all match R. R computes the two-phase variance from n × n joint-inclusion
+matrices; with an independent phase 1 they reduce to a phase-1 term
+Σ pᵢxᵢxᵢ′ and an ordinary stratified without-replacement phase-2 term, which
+is what is computed here.
+
+The `svyolr` links were checked on NHANES, Taylor and JKn. Two R quirks
+surfaced. R's Taylor `svyolr(method = "cloglog")` uses `pgumbel` and so fits
+the log-*log* link, while its replicate version passes `"cloglog"` to
+`MASS::polr` and gets the complementary log-log; here the names mean what
+`polr` means. And `polr` sets the outer cut-points to ±100 rather than ±∞,
+which only the heavy-tailed cauchit notices — R's cauchit estimates are off
+the true maximum by 1–3% (the log-likelihood at this package's estimates is
+higher, and its gradient is zero there while R's is not). This package fits
+the true model; `bound = 100` reproduces R's exactly.
+
 ### What validating against real data actually caught
 
 Unit tests on synthetic data would have missed all of this. Each bug below
@@ -429,6 +455,10 @@ the hard way:
   and unbounded linear calibration, but keeps the previous value after raking-
   or logit-type `calibrate`. This package does the same, so results match R;
   the inconsistency is R's.
+- **R's cauchit `svyolr` is not the true maximum likelihood** (outer
+  cut-points at ±100); this package's is, and `bound = 100` gives R's.
+- **R's Taylor `svyolr(method = "cloglog")` is the log-log link.** Use
+  `method = :loglog` to compare with it.
 - **Perfect separation is not handled specially.** Coefficients for an
   outcome-homogeneous level diverge and the fit reports `converged = false`,
   exactly as in R. Estimates for the other terms remain usable, but if you want

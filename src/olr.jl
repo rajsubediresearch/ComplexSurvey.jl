@@ -13,6 +13,7 @@ the cut-points ("zeta", named `"a|b"`), in R's order and parameterisation:
 so a positive slope means higher categories are more likely.
 """
 struct SurveyOLR
+    method::Symbol
     response::Symbol
     levels::Vector{Any}
     coefnames::Vector{String}
@@ -45,19 +46,45 @@ function coeftable(m::SurveyOLR; level::Real = 0.95)
 end
 
 function Base.show(io::IO, m::SurveyOLR)
-    println(io, "Survey proportional-odds model for ", m.response,
+    println(io, "Survey ordinal regression (", m.method, " link) for ", m.response,
             " (", join(string.(m.levels), " < "), ")")
     println(io, "  n = ", m.n, ", residual df = ", m.df)
     show(io, coeftable(m))
 end
 
 _plogis(t) = t >= 0 ? 1 / (1 + exp(-t)) : exp(t) / (1 + exp(t))
-_dlogis(t) = (p = _plogis(t); p * (1 - p))
-_ddlogis(t) = (p = _plogis(t); p * (1 - p) * (1 - 2p))
+
+# Link distributions: cdf F, density f and its derivative f'. Names follow
+# MASS::polr. :cloglog is the complementary log-log, F(t) = 1 - exp(-exp(t));
+# :loglog is F(t) = exp(-exp(-t)).
+const OLR_METHODS = (:logistic, :probit, :cloglog, :loglog, :cauchit)
+
+function _olr_F(m::Symbol, t)
+    m === :logistic && return _plogis(t)
+    m === :probit   && return normcdf(t)
+    m === :cloglog  && return -expm1(-exp(t))
+    m === :loglog   && return exp(-exp(-t))
+    return 0.5 + atan(t) / pi                       # :cauchit
+end
+function _olr_f(m::Symbol, t)
+    m === :logistic && (p = _plogis(t); return p * (1 - p))
+    m === :probit   && return normpdf(t)
+    m === :cloglog  && return exp(t - exp(t))
+    m === :loglog   && return exp(-t - exp(-t))
+    return 1 / (pi * (1 + t^2))
+end
+function _olr_df(m::Symbol, t)
+    m === :logistic && (p = _plogis(t); return p * (1 - p) * (1 - 2p))
+    m === :probit   && return -t * normpdf(t)
+    m === :cloglog  && return exp(t - exp(t)) * (1 - exp(t))
+    m === :loglog   && return exp(-t - exp(-t)) * (exp(-t) - 1)
+    return -2t / (pi * (1 + t^2)^2)
+end
 
 # Per-observation log-likelihood pieces at theta = (beta, zeta). Returns the
 # weighted log-likelihood, its gradient and Hessian, and the per-row gradient.
-function _olr_derivs(X, yi, w, theta, pc, q; need_rows::Bool = false)
+function _olr_derivs(X, yi, w, theta, pc, q; need_rows::Bool = false,
+                     method::Symbol = :logistic, bound::Real = Inf)
     n = size(X, 1); k = pc + q
     beta = view(theta, 1:pc); zeta = view(theta, pc+1:k)
     eta = pc > 0 ? X * beta : zeros(n)
@@ -67,14 +94,14 @@ function _olr_derivs(X, yi, w, theta, pc, q; need_rows::Bool = false)
     for i in 1:n
         w[i] == 0 && continue
         y = yi[i]
-        a = y <= q ? zeta[y] - eta[i] : Inf
-        b = y >= 2 ? zeta[y-1] - eta[i] : -Inf
-        Fa = isfinite(a) ? _plogis(a) : 1.0
-        Fb = isfinite(b) ? _plogis(b) : 0.0
-        fa = isfinite(a) ? _dlogis(a) : 0.0
-        fb = isfinite(b) ? _dlogis(b) : 0.0
-        ga = isfinite(a) ? _ddlogis(a) : 0.0
-        gb = isfinite(b) ? _ddlogis(b) : 0.0
+        a = y <= q ? zeta[y] - eta[i] : bound - eta[i]
+        b = y >= 2 ? zeta[y-1] - eta[i] : -bound - eta[i]
+        Fa = isfinite(a) ? _olr_F(method, a) : 1.0
+        Fb = isfinite(b) ? _olr_F(method, b) : 0.0
+        fa = isfinite(a) ? _olr_f(method, a) : 0.0
+        fb = isfinite(b) ? _olr_f(method, b) : 0.0
+        ga = isfinite(a) ? _olr_df(method, a) : 0.0
+        gb = isfinite(b) ? _olr_df(method, b) : 0.0
         p = Fa - Fb
         p > 0 || return -Inf, g, H, G
         ll += w[i] * log(p)
@@ -113,9 +140,10 @@ function _olr_derivs(X, yi, w, theta, pc, q; need_rows::Bool = false)
     return ll, g, H, G
 end
 
-function _olr_fit(X, yi, w, theta0, pc, q; maxiter::Int = 100, tol::Real = 1e-10)
+function _olr_fit(X, yi, w, theta0, pc, q; maxiter::Int = 100, tol::Real = 1e-10,
+                  method::Symbol = :logistic, bound::Real = Inf)
     theta = copy(theta0)
-    ll, g, H, _ = _olr_derivs(X, yi, w, theta, pc, q)
+    ll, g, H, _ = _olr_derivs(X, yi, w, theta, pc, q; method = method, bound = bound)
     isfinite(ll) || error("starting values give a zero-probability observation")
     converged = false; it = 0
     for outer it in 1:maxiter
@@ -125,13 +153,14 @@ function _olr_fit(X, yi, w, theta0, pc, q; maxiter::Int = 100, tol::Real = 1e-10
         while true
             newtheta = theta .+ t .* step
             ordered = all(diff(newtheta[pc+1:end]) .> 0)
-            newll = ordered ? _olr_derivs(X, yi, w, newtheta, pc, q)[1] : -Inf
+            newll = ordered ? _olr_derivs(X, yi, w, newtheta, pc, q; method = method,
+                                          bound = bound)[1] : -Inf
             (isfinite(newll) && newll >= ll - 1e-12 * abs(ll)) && break
             t /= 2
             t < 1e-12 && error("svyolr: Newton step failed to improve the likelihood")
         end
         theta = newtheta
-        ll, g, H, _ = _olr_derivs(X, yi, w, theta, pc, q)
+        ll, g, H, _ = _olr_derivs(X, yi, w, theta, pc, q; method = method, bound = bound)
         if maximum(abs, t .* step) < tol
             converged = true
             break
@@ -141,11 +170,29 @@ function _olr_fit(X, yi, w, theta0, pc, q; maxiter::Int = 100, tol::Real = 1e-10
 end
 
 """
-    svyolr(des, y, terms; refs = Dict(), subset = nothing)
+    svyolr(des, y, terms; method = :logistic, refs = Dict(), subset = nothing,
+           bound = Inf)
 
-Survey-weighted proportional-odds (ordinal logistic) regression -- R's
-`svyolr`, which follows `MASS::polr`. `y` must have three or more levels;
-their order is the column's declared order for a `CategoricalArray` and
+Survey-weighted cumulative-link ordinal regression -- R's `svyolr`, which
+follows `MASS::polr`. The default `method = :logistic` is the proportional-odds
+model; `:probit`, `:cloglog` (complementary log-log), `:loglog` and `:cauchit`
+change the link, with `MASS::polr`'s names.
+
+!!! note "R's svyolr and \"cloglog\""
+    On a Taylor design R's `svyolr(method = "cloglog")` actually fits the
+    log-log link -- it uses `pgumbel`, which `MASS::polr` calls `"loglog"` --
+    while on a replicate design it passes `"cloglog"` to `polr` and gets the
+    complementary log-log. Here the names mean what `polr` means on both, so
+    R's Taylor `"cloglog"` results correspond to `method = :loglog`.
+
+!!! note "Cauchit and `bound`"
+    `MASS::polr`, and so R's `svyolr`, places the outer cut-points at ±100
+    rather than ±∞. For the other links that changes nothing, but the Cauchy
+    distribution has heavy tails (F(100) = 0.9968), so R's cauchit estimates
+    differ from the true maximum likelihood by a few percent. This package
+    fits the true model; `bound = 100` reproduces R's numbers exactly.
+
+`y` must have three or more levels; their order is the column's declared order for a `CategoricalArray` and
 sorted otherwise, so make an ordinal outcome categorical with its levels in
 order. Coefficients, cut-points and the parameterisation match R's:
 `logit P(Y <= k) = zeta_k - x'beta`.
@@ -157,8 +204,11 @@ sandwich through the design (Taylor), or replicate refits (replicate
 designs). Residual df is `degf(design) - number of slopes`, as in R.
 """
 function svyolr(des::AbstractSurveyDesign, y::Symbol, terms::AbstractVector;
+                method::Symbol = :logistic,
                 refs::Dict{Symbol,<:Any} = Dict{Symbol,Any}(), subset = nothing,
-                maxiter::Int = 100, tol::Real = 1e-10)
+                maxiter::Int = 100, tol::Real = 1e-10, bound::Real = Inf)
+    method in OLR_METHODS || throw(ArgumentError(
+        "method = :$method; must be one of " * join(string.(":", OLR_METHODS), ", ")))
     data = des.data
     keep = _completecases(data, y, terms)
     if subset !== nothing
@@ -189,20 +239,26 @@ function svyolr(des::AbstractSurveyDesign, y::Symbol, terms::AbstractVector;
     gammas = -b0[1] .+ spacing .- spacing[q1]
     theta0 = [b0[2:end]; gammas]
 
-    theta, H, converged, it = _olr_fit(X, yi, w, theta0, pc, q; maxiter = maxiter, tol = tol)
+    # (the same starting values serve every link; Newton with step-halving
+    # takes it from there, and the optimum does not depend on the start)
+    theta, H, converged, it = _olr_fit(X, yi, w, theta0, pc, q; maxiter = maxiter,
+                                       tol = tol, method = method, bound = bound)
     converged || @warn "svyolr did not converge in $maxiter iterations"
 
-    V = _olr_vcov(des, X, yi, w, keep, theta, H, pc, q; maxiter = maxiter, tol = tol)
+    V = _olr_vcov(des, X, yi, w, keep, theta, H, pc, q; maxiter = maxiter, tol = tol,
+                  method = method, bound = bound)
     names = [nms; ["$(lev[j])|$(lev[j+1])" for j in 1:q]]
     dfd = subset === nothing ? degf(des) : degf(des, subset)
-    SurveyOLR(y, collect(Any, lev), names, [termof; fill(:zeta, q)],
+    SurveyOLR(method, y, collect(Any, lev), names, [termof; fill(:zeta, q)],
               theta[1:pc], theta[pc+1:end], V, sqrt.(max.(diag(V), 0.0)),
               dfd - pc, dfd, n, converged, it)
 end
 
 # Taylor: score contributions times the inverse information, through the design
-function _olr_vcov(des::SurveyDesign, X, yi, w, keep, theta, H, pc, q; kwargs...)
-    _, _, Hf, G = _olr_derivs(X, yi, w, theta, pc, q; need_rows = true)
+function _olr_vcov(des::TaylorDesign, X, yi, w, keep, theta, H, pc, q;
+                   method::Symbol = :logistic, bound::Real = Inf, kwargs...)
+    _, _, Hf, G = _olr_derivs(X, yi, w, theta, pc, q; need_rows = true, method = method,
+                              bound = bound)
     U = (w .* G) * inv(-Hf)
     V = vcov_influence(des, U)
     return (V .+ V') ./ 2
@@ -210,12 +266,14 @@ end
 
 # Replicate: refit with every replicate weight from the full-sample estimate
 function _olr_vcov(des::ReplicateDesign, X, yi, w, keep, theta, H, pc, q;
-                   maxiter::Int = 100, tol::Real = 1e-10)
+                   maxiter::Int = 100, tol::Real = 1e-10, method::Symbol = :logistic,
+                   bound::Real = Inf)
     R = nreplicates(des)
     B = zeros(R, length(theta))
     for r in 1:R
         B[r, :], _, _, _ = _olr_fit(X, yi, des.repweights[:, r] .* keep, theta, pc, q;
-                                    maxiter = maxiter, tol = tol)
+                                    maxiter = maxiter, tol = tol, method = method,
+                                    bound = bound)
     end
     return _svrvar(des, B, theta)
 end

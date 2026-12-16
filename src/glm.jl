@@ -351,7 +351,7 @@ function _irls(X, yv, w, family, b0; maxiter::Int = 25, tol::Real = 1e-10,
 end
 
 # Taylor: the influence-function sandwich.
-function _glm_vcov(des::SurveyDesign, X, yv, w, keep, b, family; kwargs...)
+function _glm_vcov(des::TaylorDesign, X, yv, w, keep, b, family; kwargs...)
     eta = X * b
     mu = linkinv.(Ref(family), eta)
     Wv = w .* varfun.(Ref(family), mu)

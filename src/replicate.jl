@@ -247,14 +247,14 @@ end
 # what most estimators reduce to; each design type supplies its own.
 # ---------------------------------------------------------------------
 
-function _vcov_means(d::SurveyDesign, M::AbstractMatrix, keep::AbstractVector)
+function _vcov_means(d::TaylorDesign, M::AbstractMatrix, keep::AbstractVector)
     w = d.weights .* keep
     W = sum(w)
     m = vec(sum(w .* M, dims = 1)) ./ W
     return vcov_influence(d, (w .* (M .- m')) ./ W)
 end
 
-_vcov_totals(d::SurveyDesign, M::AbstractMatrix, keep::AbstractVector) =
+_vcov_totals(d::TaylorDesign, M::AbstractMatrix, keep::AbstractVector) =
     vcov_influence(d, (d.weights .* keep) .* M)
 
 function _vcov_means(d::ReplicateDesign, M::AbstractMatrix, keep::AbstractVector)

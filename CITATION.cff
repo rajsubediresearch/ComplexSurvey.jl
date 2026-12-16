@@ -19,8 +19,8 @@ authors:
     affiliation: "School of Public Health, Georgia State University"
 repository-code: "https://github.com/rajsubediresearch/ComplexSurvey.jl"
 license: MIT
-version: 0.4.3
-date-released: "2026-11-27"
+version: 0.4.4
+date-released: "2026-12-16"
 keywords:
   - survey statistics
   - complex survey design

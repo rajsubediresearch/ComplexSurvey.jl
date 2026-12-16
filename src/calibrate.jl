@@ -395,3 +395,41 @@ function calibrate(des::AbstractSurveyDesign, terms::AbstractVector, population;
                  des.npsu, des.lonely_psu,
                  Any[des.adjustments; _GregAdj(M, copy(des.weights), w)])
 end
+
+# ---------------------------------------------------------------------
+# Two-phase designs: calibration at phase 2
+# ---------------------------------------------------------------------
+
+"""
+    calibrate(d::TwoPhaseDesign, terms, population = nothing; calfun = :linear, ...)
+
+Calibrate the phase-2 weights so the phase-2 sample reproduces totals of
+the model matrix for `terms` -- by default the phase-1 totals, which is the
+point: information everyone has at phase 1 sharpens estimates that need
+phase-2 variables (Breslow et al. 2009). R's `calibrate(design, phase = 2,
+formula)`. The calibration variables must be complete at phase 1. The
+variance then uses calibration residuals in its phase-2 component only.
+"""
+function calibrate(d::TwoPhaseDesign, terms::AbstractVector, population = nothing;
+                   calfun::Symbol = :linear, bounds = (-Inf, Inf), maxit::Int = 50,
+                   epsilon::Real = 1e-7,
+                   refs::Dict{Symbol,<:Any} = Dict{Symbol,Any}())
+    if population === nothing
+        for t in terms, v in _termvars(t)
+            any(ismissing, d.data1[!, v]) &&
+                error("calibration variable $v has missing values at phase 1")
+        end
+        M1, nms1, _ = designmatrix(d.data1, terms; refs = refs)
+        population = Dict(nms1 .=> vec(sum(M1, dims = 1)))
+    end
+    M, pop, _ = _calmatrix(d, terms, population, refs)
+    g = _calfactors(M, d.weights, pop, calfun, bounds; maxit = maxit, epsilon = epsilon)
+    w = d.weights .* g
+    TwoPhaseDesign(d.data1, d.data, d.rows, d.stratum, d.nstrata, d.p, w,
+                   Any[d.adjustments; _GregAdj(M, copy(d.weights), w)])
+end
+
+postStratify(::TwoPhaseDesign, args...; kwargs...) =
+    error("postStratify is not available for two-phase designs, as in R; use calibrate")
+rake(::TwoPhaseDesign, args...; kwargs...) =
+    error("rake is not available for two-phase designs; use calibrate(...; calfun = :raking)")
