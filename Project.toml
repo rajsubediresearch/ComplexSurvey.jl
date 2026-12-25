@@ -1,12 +1,13 @@
 name = "ComplexSurvey"
 uuid = "39ad1b59-4aec-4364-80b1-b0c20592df2d"
-authors = ["Raj Subedi"]
-version = "0.4.4"
+authors = ["Raj Kumar Subedi"]
+version = "0.5.0"
 
 [deps]
 DataAPI = "9a962f9c-6df0-11e9-0e5d-c546b8b5ee8a"
 DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 StatsAPI = "82ae8749-77ed-4fe6-ae5f-f523153014b0"
 StatsFuns = "4c63d2b9-4356-54db-8cca-17b64c39e42c"
@@ -16,6 +17,7 @@ CategoricalArrays = "0.10, 1"
 DataAPI = "1.10"
 DataFrames = "1"
 LinearAlgebra = "1"
+Random = "1"
 Statistics = "1"
 StatsAPI = "1.6"
 StatsFuns = "1, 2"
@@ -25,8 +27,9 @@ julia = "1.10"
 CSV = "336ed68f-0bac-5ca0-87d4-7b16caf5d00b"
 CategoricalArrays = "324d7699-5711-5eae-9e2f-1d82baa6b597"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 StatsAPI = "82ae8749-77ed-4fe6-ae5f-f523153014b0"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Test", "CSV", "StatsAPI", "LinearAlgebra", "CategoricalArrays"]
+test = ["Test", "CSV", "StatsAPI", "LinearAlgebra", "Random", "CategoricalArrays"]

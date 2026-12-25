@@ -40,7 +40,7 @@ variables), or build one from a [`SurveyDesign`](@ref) with
 | `:Fay` (needs `rho`) | `1/(R (1-rho)^2)` | 1 |
 | `:JK1` | `(R-1)/R` unless given | 1 |
 | `:JKn` | 1 | must be given, `(n_h-1)/n_h` per replicate |
-| `:bootstrap` | `1/(R-1)` unless given; pass your data's (R's Rao–Wu weights from `as.svrepdesign` use `mean(n_h/(n_h-1))/(R-1)`) | 1 |
+| `:bootstrap` | `1/(R-1)` unless given; pass your data's (R's `as.svrepdesign(type = "bootstrap")` uses `m/((m-1)(R-1))`, `m` the harmonic mean of the strata's PSU counts) | 1 |
 | `:ACS`, `:successive_difference` | `4/R` | 1 |
 | `:JK2` | 1 | 1 |
 | `:other` | as given (default 1) | as given (default 1) |
@@ -176,44 +176,259 @@ function Base.show(io::IO, d::ReplicateDesign)
 end
 
 """
-    as_replicate(des::SurveyDesign; type = :JKn)
+    as_replicate(des::SurveyDesign; type = nothing, replicates = 200, rho = nothing,
+                 mse = false, rng = Random.default_rng())
 
-Replicate weights built from a stratified cluster design -- R's
-`as.svrepdesign(design, type = "JKn")`. One replicate per PSU: that PSU's
-weights are set to zero and the other PSUs in its stratum are scaled up by
-`n_h/(n_h - 1)`. `rscales` are `(n_h - 1)/n_h`.
+Replicate weights built from a [`SurveyDesign`](@ref) -- R's `as.svrepdesign`.
 
-Only `:JKn` is built here. BRR and Fay weights depend on R's particular
-Hadamard matrices and bootstrap weights on its random-number stream; to
-reproduce R's, export them from R and pass them to [`ReplicateDesign`](@ref).
+| `type` | what it does | needs |
+|:--|:--|:--|
+| `:JKn` | leaves out one PSU at a time, rescaling its stratum | 2+ PSUs per stratum |
+| `:JK1` | leaves out one PSU at a time | an unstratified design |
+| `:BRR` | balanced half-samples | an even number of PSUs per stratum |
+| `:Fay` | BRR with weights `2 - rho` and `rho` instead of 2 and 0 | as BRR, and `0 < rho < 1` |
+| `:bootstrap` | resamples `n_h` of the `n_h` PSUs in each stratum (Canty and Davison) | 2+ PSUs per stratum |
+| `:subbootstrap` | resamples `n_h - 1` PSUs (Rao and Wu) | 2+ PSUs per stratum |
 
-Single-PSU strata cannot be jackknifed and are an error.
+The default is `:JKn` for a stratified design and `:JK1` otherwise. For
+publication with a bootstrap, set `rng` (for example
+`rng = Random.MersenneTwister(1)`) and use at least several hundred
+`replicates`.
+
+Jackknife weights are the same as R's. For BRR and Fay a different balanced
+(Hadamard) matrix may be used, so individual replicates differ from R's, but
+the variance of a total does not depend on which one is chosen when every
+stratum has two PSUs. Strata with more than two PSUs are split into pairs in
+data order, as R does. Bootstrap weights are random, so they agree with R's
+only up to simulation error.
+
+A first-stage finite population correction is carried into the jackknife; BRR
+and the bootstraps drop it with a warning. Later sampling stages are always
+dropped. Convert first and calibrate afterwards: calibrated designs are an
+error, as in R.
 """
-function as_replicate(des::SurveyDesign; type::Symbol = :JKn, mse::Bool = false)
-    type === :JKn || error("as_replicate builds :JKn only; see the docstring for other types")
+function as_replicate(des::SurveyDesign; type::Union{Nothing,Symbol} = nothing,
+                      replicates::Int = 200, rho = nothing, mse::Bool = false,
+                      rng::Random.AbstractRNG = Random.default_rng())
+    isempty(des.adjustments) ||
+        error("post-stratify, rake or calibrate the design after adding replicate " *
+              "weights, not before")
+    ty = type === nothing ? (des.nstrata > 1 ? :JKn : :JK1) : type
+    ty in (:JKn, :JK1, :BRR, :Fay, :bootstrap, :subbootstrap) || error(
+        "as_replicate cannot build type = :$ty; use :JKn, :JK1, :BRR, :Fay, " *
+        ":bootstrap or :subbootstrap")
+    ty === :JK1 && des.nstrata > 1 &&
+        error("JK1 is for unstratified designs; use type = :JKn")
+
     members = [Int[] for _ in 1:des.nstrata]
     for i in 1:des.npsu
         push!(members[des.psu_stratum[i]], i)
     end
     any(length(m) < 2 for m in members) &&
-        error("a stratum has a single PSU; JKn needs at least two per stratum")
-    R = des.npsu
-    A = zeros(nobs(des), R)
-    rs = zeros(R)
-    r = 0
-    for h in 1:des.nstrata, i in members[h]          # replicates in stratum order
-        r += 1
-        nh = length(members[h])
-        rs[r] = (nh - 1) / nh
-        @inbounds for row in 1:nobs(des)
-            p = des.psu[row]
-            A[row, r] = p == i ? 0.0 :
-                        (des.psu_stratum[p] == h ? des.weights[row] * nh / (nh - 1) :
-                                                    des.weights[row])
+        error("a stratum has a single PSU; replicate weights need at least two per stratum")
+
+    # first-stage sampling fraction, per stratum
+    f = zeros(des.nstrata)
+    if des.stages !== nothing
+        st = des.stages
+        for i in eachindex(des.strata)
+            f[des.strata[i]] = min(st.sampsize[i, 1] / st.popsize[i, 1], 1.0)
+        end
+        size(st.ids, 2) > 1 && any(>(0), f) &&
+            @warn "only the first sampling stage is used for replicate weights"
+        ty in (:JKn, :JK1) || all(iszero, f) ||
+            @warn "the finite population correction is dropped for type = :$ty"
+    end
+
+    rh = 0.0
+    if ty === :JKn || ty === :JK1
+        # one replicate per PSU, in stratum order
+        R = des.npsu
+        M = ones(des.npsu, R); rs = zeros(R); r = 0
+        for h in 1:des.nstrata, i in members[h]
+            r += 1
+            nh = length(members[h])
+            M[members[h], r] .= nh / (nh - 1)
+            M[i, r] = 0.0
+            rs[r] = (1 - f[h]) * (nh - 1) / nh
+        end
+        scale = 1.0
+        if ty === :JK1
+            scale = rs[1]; rs = ones(R)
+        end
+    elseif ty === :BRR || ty === :Fay
+        if ty === :Fay
+            rho === nothing && error("type = :Fay needs `rho`")
+            rh = float(rho)
+            0 <= rh < 1 || error("rho must be at least 0 and below 1")
+        end
+        M = _brrmultipliers(members, des.npsu, rh)
+        R = size(M, 2); rs = ones(R)
+        scale = 1 / (R * (1 - rh)^2)
+    else
+        replicates >= 2 || error("need at least two replicates")
+        R = replicates; rs = ones(R)
+        M = zeros(des.npsu, R)
+        for r in 1:R, m in members
+            nh = length(m)
+            if ty === :bootstrap
+                for i in rand(rng, m, nh)
+                    M[i, r] += 1
+                end
+            else
+                for i in rand(rng, m, nh - 1)
+                    M[i, r] += nh / (nh - 1)
+                end
+            end
+        end
+        if ty === :bootstrap
+            hm = des.nstrata / sum(1 / length(m) for m in members)   # harmonic mean
+            scale = hm / ((hm - 1) * (R - 1))
+        else
+            scale = 1 / (R - 1)
         end
     end
-    ReplicateDesign(des.data, copy(des.weights), A, :JKn, 1.0, rs, mse, 0.0, _repdf(A))
+
+    A = des.weights .* M[des.psu, :]
+    label = ty === :subbootstrap ? :bootstrap : ty
+    ReplicateDesign(des.data, copy(des.weights), A, label, scale, rs, mse, rh, _repdf(A))
 end
+
+# Half-sample multipliers: 2 - rho for the PSU kept in each pair, rho for the
+# other, by the rows of a Hadamard matrix after its first (constant) row.
+function _brrmultipliers(members, npsu::Int, rho::Float64)
+    pairs_ = Tuple{Int,Int}[]
+    for m in members
+        iseven(length(m)) || error("BRR needs an even number of PSUs in every " *
+                                   "stratum; use :JKn or a bootstrap instead")
+        for k in 1:2:length(m)
+            push!(pairs_, (m[k], m[k+1]))
+        end
+    end
+    H = _hadamard(length(pairs_) + 1)
+    M = zeros(npsu, size(H, 2))
+    for r in axes(H, 2), (k, (i, j)) in enumerate(pairs_)
+        first_ = H[k+1, r] > 0
+        M[i, r] = first_ ? 2 - rho : rho
+        M[j, r] = first_ ? rho : 2 - rho
+    end
+    return M
+end
+
+_isprime(n::Int) = n > 1 && all(k -> n % k != 0, 2:isqrt(n))
+
+"""
+    _hadamard(n)
+
+A Hadamard matrix of the smallest order `m >= n` that can be built from the
+Paley constructions and doubling, with a constant first row.
+"""
+function _hadamard(n::Int)
+    m = max(4, 4 * cld(n, 4))
+    while true
+        H = _hadamard_exact(m)
+        if H !== nothing
+            H = H .* H[1:1, :]                 # make the first row all ones
+            H * H' == m * I || error("internal: Hadamard construction failed for order $m")
+            return H
+        end
+        m += 4
+    end
+end
+
+function _hadamard_exact(m::Int)
+    m == 1 && return ones(Int, 1, 1)
+    m == 2 && return [1 1; 1 -1]
+    m % 4 == 0 || return nothing
+    if _isprime(m - 1)                         # Paley I: m - 1 = 3 (mod 4)
+        S = _paleycore(m - 1)
+        S[2:end, 1] .= -1
+        return S + Matrix{Int}(I, m, m)
+    end
+    q = m ÷ 2 - 1
+    if _isprime(q) && q % 4 == 1               # Paley II
+        S = _paleycore(q)
+        S[2:end, 1] .= 1
+        return kron(S, [1 1; 1 -1]) + kron(Matrix{Int}(I, q + 1, q + 1), [1 -1; -1 -1])
+    end
+    H = _hadamard_exact(m ÷ 2)
+    H === nothing && return nothing
+    return [H H; H -H]
+end
+
+# bordered matrix of quadratic residue symbols chi(i - j) modulo a prime q
+function _paleycore(q::Int)
+    chi = fill(-1, q)
+    chi[1] = 0
+    for k in 1:q-1
+        chi[(k * k) % q + 1] = 1
+    end
+    S = zeros(Int, q + 1, q + 1)
+    S[1, 2:end] .= 1
+    for i in 1:q, j in 1:q
+        S[i+1, j+1] = chi[mod(i - j, q) + 1]
+    end
+    return S
+end
+
+# ---------------------------------------------------------------------
+# Any statistic at all
+# ---------------------------------------------------------------------
+
+"""
+    withreplicates(f, des::ReplicateDesign; labels = nothing)
+    withreplicates(des::ReplicateDesign, f; labels = nothing)
+
+Design-based standard error for any statistic you can compute from weights --
+R's `withReplicates`. `f(w, data)` receives a weight vector and the design's
+DataFrame and returns a number or a vector of numbers. It is called once with
+the full-sample weights and once with every column of replicate weights.
+
+A number gives a [`SurveyEstimate`](@ref) and a vector a
+[`SurveyEstimates`](@ref), with its covariance matrix, ready for
+[`svycontrast`](@ref).
+
+```julia
+rep = as_replicate(des)
+withreplicates(rep) do w, d              # ratio of two mean BMIs
+    ok = .!ismissing.(d.bmi)
+    m = ok .& (d.sex .== "Male"); f = ok .& (d.sex .== "Female")
+    (sum(w[m] .* d.bmi[m]) / sum(w[m])) / (sum(w[f] .* d.bmi[f]) / sum(w[f]))
+end
+```
+
+`f` must handle missing values itself, and must use the weights it is given
+rather than the design's own weight column. The jackknife (`:JKn`, `:JK1`) can
+be inconsistent for statistics that are not smooth, such as quantiles; use BRR
+or a bootstrap for those.
+"""
+function withreplicates(f, des::ReplicateDesign; labels = nothing)
+    full = f(des.weights, des.data)
+    full isa Union{Real,AbstractVector{<:Real}} ||
+        error("the function must return a number or a vector of numbers, " *
+              "got $(typeof(full))")
+    est = full isa Real ? [float(full)] : collect(float.(full))
+    T = zeros(nreplicates(des), length(est))
+    for r in 1:nreplicates(des)
+        t = f(des.repweights[:, r], des.data)
+        length(t) == length(est) ||
+            error("the function returned $(length(t)) values for replicate $r and " *
+                  "$(length(est)) for the full sample")
+        T[r, :] .= t
+    end
+    V = _svrvar(des, T, est)
+    if full isa Real
+        name = labels === nothing ? "withreplicates" : string(labels isa AbstractVector ? only(labels) : labels)
+        return SurveyEstimate(name, est[1], sqrt(max(V[1, 1], 0.0)), degf(des), nobs(des),
+                              NaN, sum(des.weights))
+    end
+    labs = labels === nothing ? string.("theta", eachindex(est)) : string.(collect(labels))
+    length(labs) == length(est) || error("$(length(labs)) labels for $(length(est)) values")
+    return SurveyEstimates(:theta, labs, collect(Any, labs), est, Matrix((V .+ V') ./ 2),
+                           degf(des), nobs(des), fill(NaN, length(est)), NaN, "withreplicates")
+end
+
+withreplicates(des::ReplicateDesign, f; kwargs...) = withreplicates(f, des; kwargs...)
 
 # ---------------------------------------------------------------------
 # The replicate variance (R's svrVar)

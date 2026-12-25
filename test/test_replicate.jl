@@ -153,7 +153,7 @@ rw_ref(dn, qty, term) = only(RW_REF[(RW_REF.design .== dn) .& (RW_REF.quantity .
         @test stderror(svytotal(jk, :htn)) ≈ rw_ref("JKn", "svytotal", "htn").se rtol = 1e-8
         # for a linear statistic the JKn variance is the Taylor variance
         @test stderror(svytotal(jk, :htn)) ≈ stderror(svytotal(des, :htn)) rtol = 1e-8
-        @test_throws ErrorException as_replicate(des; type = :BRR)
+        @test_throws ErrorException as_replicate(des; type = :ACS)
     end
 
     @testset "Cox ($dn)" for dn in ("mort_JKn", "mort_BRR")

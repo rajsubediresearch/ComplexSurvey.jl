@@ -4,18 +4,24 @@
 [![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.21792820-blue)](https://doi.org/10.5281/zenodo.21792820)
 [![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/rajsubediresearch/ComplexSurvey.jl/blob/main/examples/ComplexSurvey_Colab.ipynb)
 
-Design-based inference for complex survey samples in Julia, using **Taylor-series
-linearization** (influence functions) rather than replicate weights.
+Design-based inference for complex survey samples in Julia, by **Taylor-series
+linearization** (influence functions) or with **replicate weights**.
 
-Built for the NHANES / DHS / BRFSS / NHIS class of design: stratified,
-ultimate-cluster, with-replacement, no finite population correction.
+Built first for the NHANES / DHS / BRFSS / NHIS class of design — stratified,
+clustered, with replacement — and extended to finite population corrections,
+multistage sampling, files that ship replicate weights (ACS, MEPS), and
+two-phase studies such as case-cohort designs.
 
-Every estimator is validated coefficient-by-coefficient against R's
-[`survey`](https://cran.r-project.org/package=survey) package on two surveys
-with deliberately different design structures — pooled NHANES 2015–2018
-(30 strata, 60 PSUs, exactly 2 per stratum, 30 design df, n = 10,739) and the
-Nepal DHS 2022 individual recode (14 strata, 476 PSUs, 30–43 per stratum,
-462 design df, n = 14,845).
+Results are validated against R's
+[`survey`](https://cran.r-project.org/package=survey) package, coefficient by
+coefficient. The core estimators were checked on two surveys with deliberately
+different design structures — pooled NHANES 2015–2018 (30 strata, 60 PSUs,
+exactly 2 per stratum, 30 design df, n = 10,739) and the Nepal DHS 2022
+individual recode (14 strata, 476 PSUs, 30–43 per stratum, 462 design df,
+n = 14,845). Later features were checked on NHANES and on data suited to each;
+[Validation](#validation) says which.
+
+[Documentation](https://rajsubediresearch.github.io/ComplexSurvey.jl/dev/)
 
 Tested on Julia 1.10 (LTS) and current, across Linux, Windows, and macOS.
 
@@ -26,10 +32,11 @@ bootstrap or jackknife replicate weights. That is a legitimate approach, but it
 does not reproduce the linearized standard errors that CDC's analytic guidelines
 assume and that published NHANES estimates use. If you need numbers that match
 R's `survey` — for a manuscript, or to check an existing analysis — you need
-linearization. That is what this package does.
+linearization, which is this package's default.
 
-The trade-off runs the other way too: replicate methods handle estimators with no
-closed-form influence function, which this package cannot. Pick accordingly.
+Replicate weights are supported too, for files that ship them and for
+statistics with no closed-form influence function: `withreplicates` gives a
+design-based standard error for any function of the weights and data.
 
 ## Install
 
@@ -142,19 +149,33 @@ waldtest(mi, (:sodium_1000, :sex))       # joint test across all levels
 
 # a model within one subgroup -- the design is not rebuilt
 svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
+
+# prevalence ratios instead of odds ratios, and predictions from any model
+svyglm(des, :htn, [:sex, :education]; family = Binomial(:log))
+mp = svyglm(des, :htn, [:age, :sex])
+predict(mp, DataFrame(age = [40, 60], sex = ["Male", "Male"]))
+
+# a confidence interval for a proportion that behaves near 0 and 1
+svyciprop(des, :htn; method = :beta, domain = df.age .>= 80)
+
+# the standard error of anything: build replicate weights, write the statistic
+rep = as_replicate(des)
+withreplicates((w, d) -> sum(w .* d.htn) / sum(w), rep)
 ```
 
 ## What's implemented
 
 | | |
 |---|---|
-| `SurveyDesign` | stratified, single-stage, auto-nested PSUs; `lonely_psu =` for single-PSU strata (all five of R's options) |
+| `SurveyDesign` | strata and PSUs, both optional and auto-nested; `fpc =` for finite population corrections; several sampling stages; `lonely_psu =` for single-PSU strata (all five of R's options) |
 | `ReplicateDesign` | replicate weights: BRR, Fay, JK1, JKn, bootstrap, ACS / successive difference, JK2, other — R's `svrepdesign`. Every estimator below works on it |
-| `as_replicate` | jackknife (JKn) replicate weights from a `SurveyDesign` |
-| `postStratify`, `rake`, `calibrate` | weights adjusted to population totals — post-stratification, raking, and linear / raking / bounded-logit calibration — with the variance adjusted as R adjusts it; on replicate designs every replicate is re-weighted |
+| `as_replicate` | replicate weights from a `SurveyDesign`: JK1, JKn, BRR, Fay, and two bootstraps |
+| `withreplicates` | a design-based standard error for any statistic you write yourself |
+| `postStratify`, `rake`, `calibrate` | weights adjusted to population totals — post-stratification, raking, and linear / raking / bounded-logit calibration — with the variance adjusted as R adjusts it; on replicate designs every replicate is re-weighted. `calibrate(...; stage = 1)` calibrates within sampled clusters |
 | `svykm` | survey-weighted survival curves; with `se = true`, R's design-based standard errors (also on replicate designs, where R has none), `confint` and survival-time `quantile`s |
 | `svyolr` | cumulative-link ordinal regression, R's parameterisation: logistic (proportional odds), probit, cloglog, loglog, cauchit |
-| `TwoPhaseDesign` | two-phase designs — a cohort with a stratified random phase-2 subsample (case-cohort studies, validation substudies) — R's `twophase(method = "full")`; every estimator works on it, and `calibrate` adjusts phase 2 to phase-1 totals |
+| `TwoPhaseDesign` | two-phase designs — a cohort with a stratified random phase-2 subsample (case-cohort studies, validation substudies) — R's `twophase(method = "full")`; every estimator works on it, and `calibrate` adjusts phase 2 to phase-1 totals. Phase 1 can be a clustered, stratified, weighted survey |
+| `svyciprop` | confidence intervals for proportions: logit, Korn–Graubard (`:beta`), Wilson, arcsine |
 | `svymean`, `svytotal`, `svyprop` | with `domain =` subpopulation estimation |
 | `svymean` on a categorical | one row per level plus their joint covariance |
 | `svyquantile`, `svymedian` | Woodruff intervals, R's default quantile rule |
@@ -162,9 +183,10 @@ svyglm(des, :htn, [:sodium_1000, :age]; subset = df.sex .== "Female")
 | `svyby` | any estimator across groups of one or several variables, in R's row order; `covmat = true` gives the joint covariance between groups, which R's `svyby` leaves at zero for linearization designs |
 | `svycontrast` | linear contrasts of any set of estimates with a covariance matrix: categorical means, `svyby`, model coefficients, predictive margins |
 | `svypredmeans` | predictive margins (adjusted means/prevalences) by group after `svyglm`, Korn–Graubard as in R and SUDAAN |
-| `svyglm` | Binomial (logit), Poisson (log), Gaussian (identity), interaction terms, `subset =` for stratified models |
+| `svyglm` | Binomial (logit, log, identity, probit, cloglog), Poisson (log, identity), Gaussian (identity, log); interaction terms, `offset =`, `subset =` for stratified models |
+| `predict` | fitted values from `svyglm` for new data, with standard errors and intervals |
 | link functions | clamped exactly as R clamps them, so perfect separation degrades the way it does in R rather than crashing |
-| `svycoxph` | Cox proportional hazards, Efron (default) and Breslow ties |
+| `svycoxph` | Cox proportional hazards, Efron (default) and Breslow ties; `strata =` for stratified baseline hazards, `entry =` for delayed entry |
 | `waldtest` | multi-df joint tests (`regTermTest` analogue), including joint tests of interactions and Cox terms |
 | `svychisq` | Rao-Scott `:F` and `:Chisq`, plus `:Wald` |
 | `svyttest` | design-based two-group mean comparison |
@@ -176,17 +198,12 @@ so output can be diffed against `survey` line by line.
 
 ## Not implemented
 
-Multistage designs with finite-population corrections, and with them
-calibration within clusters (R's `calibrate(..., stage = 1)`, which only
-changes the variance through a second sampling stage); two-phase designs
-whose phase 1 is clustered, stratified or weighted, and R's `twophase`
-methods `"approx"` and `"simple"`; PPS sampling without replacement; trimmed
-or aggregated calibration; small-area estimation; dual-frame designs.
-Use R's `survey` (or call it through `RCall.jl`) for any of these.
-
-Multistage designs are out of scope by construction: NHANES public-use files are
-single-stage, and the second stage contributes nothing to the variance under
-with-replacement sampling.
+PPS sampling without replacement; more than one sampling stage within phase 1
+of a two-phase design, and R's `twophase` methods `"approx"` and `"simple"`;
+trimmed or aggregated calibration, and bounded or raking calibration within
+clusters; the multistage (`"mrbbootstrap"`) bootstrap; the likelihood interval
+in `svyciprop`; small-area estimation; dual-frame designs. Use R's `survey`
+(or call it through `RCall.jl`) for any of these.
 
 ## Eight conventions worth knowing
 
@@ -284,8 +301,8 @@ des = SurveyDesign(df; strata = :stratum, psu = :psu, weights = :wt,
 
 ## Validation
 
-`] test` runs 711 assertions against R `survey` 4.5 reference values, generated
-at full printed precision from a complete NHANES analysis:
+`] test` compares results with R `survey` 4.5 reference values. The core of the
+suite comes from a complete NHANES analysis, at full printed precision:
 
 - design structure, weighted prevalence, design effect, effective sample size
 - weighted means and standard errors for four continuous variables
@@ -393,6 +410,26 @@ the true maximum by 1–3% (the log-likelihood at this package's estimates is
 higher, and its gradient is zero there while R's is not). This package fits
 the true model; `bound = 100` reproduces R's exactly.
 
+### Designs, proportions, links and time scales (0.5)
+
+The finite population corrections and multistage variances were checked on the
+California school data that ship with `survey` (`apistrat`, `apiclus1`,
+`apiclus2`) and on the two-stage `mu284` sample from Särndal, Swensson and
+Wretman: designs with and without strata, clusters and corrections, three
+treatments of a lonely stratum, and calibration both to population totals and
+within sampled districts. `svyciprop`, the new link functions, offsets,
+predictions and `withreplicates` were checked on NHANES; stratified and
+left-truncated Cox models, with age as the time scale, on NHANES linked
+mortality. Two-phase designs were checked with a clustered phase 1 (schools
+within districts) and with NHANES's own strata and PSUs at phase 1, each
+before and after calibration.
+
+BRR and bootstrap weights cannot be compared with R's one by one. For BRR and
+Fay the test is that the variance of a total equals the Taylor variance, which
+holds exactly for balanced replicates when every stratum has two PSUs; for the
+bootstraps, that the scale factors are R's, that every replicate keeps each
+stratum's number of PSUs, and that the variance approaches the Taylor one.
+
 ### What validating against real data actually caught
 
 Unit tests on synthetic data would have missed all of this. Each bug below
@@ -437,11 +474,29 @@ the hard way:
   has negative weights in 15 of 80 replicates, and the logistic-regression SEs
   differ from R's by up to 0.06%; zeroing the negative weights reproduces R's
   exactly.
-- **`as_replicate` builds JKn weights only.** R's BRR and Fay weights depend on
-  its particular Hadamard matrices, and its bootstrap weights on its random
-  number stream; export them from R and pass them to `ReplicateDesign`. R's
-  `as.svrepdesign` bootstrap uses a scale of `mean(n_h/(n_h - 1))/(R - 1)`, not
-  `svrepdesign`'s default `1/(R - 1)`, so pass `scale` when converting.
+- **BRR, Fay and bootstrap weights from `as_replicate` are not R's.** They are
+  valid, but BRR depends on the choice of Hadamard matrix and the bootstrap on
+  random numbers. To reproduce a particular R analysis exactly, export its
+  weights and pass them to `ReplicateDesign`. If they are bootstrap weights,
+  pass R's `scale` too: `as.svrepdesign(type = "bootstrap")` uses
+  `m/((m - 1)(R - 1))`, with `m` the harmonic mean of the strata's PSU counts,
+  not `svrepdesign`'s default `1/(R - 1)`. (Versions before 0.5 gave a slightly
+  different formula here; the two agree when all strata have the same number of
+  PSUs.)
+- **Two-phase designs with a clustered phase 1 and no `phase1_fpc` differ from
+  R.** R's `"full"` method, given clusters or strata but neither `probs` nor
+  `fpc` for phase 1, takes the phase-1 sampling probabilities to be one and
+  leaves out the phase-1 variance. Here the clusters are treated as sampled with
+  replacement. With `phase1_fpc` the two agree.
+- **Calibration within clusters assumes nothing about second-stage weights.**
+  The residuals are taken from the weighted regression that defines the
+  calibration. R's `calibrate(stage = 1)` scales them differently, which gives
+  the same answer when the weights are constant within each cluster — simple
+  random sampling at the second stage — and not otherwise.
+- **`predict` includes the offset.** R's `predict.svyglm` leaves it out.
+- **Log-binomial and identity-link models can fail to converge** when the best
+  fit has a predicted probability at 1, as in any software. `Poisson()` gives
+  prevalence ratios with valid design-based standard errors in those cases.
 - **R's `svypredmeans` fails on replicate designs** in `survey` 4.5 ("invalid
   subscript type 'list'"). `svypredmeans` here works on both; its replicate
   results were checked against R's algorithm run step by step.
@@ -450,6 +505,13 @@ the hard way:
   scale weights `polr`'s starting values break down. `svyolr` here works on
   both; its replicate results were checked against `polr` refits on rescaled
   weights.
+- **R's replicate `svycoxph` misaligns weights when covariates are missing.** In
+  `survey` 4.5, `coxph` drops the incomplete rows but the replicate weights keep
+  them, so every replicate refit gives weights to the wrong people. The
+  coefficients are right; the standard errors are not, and there is no warning.
+  On the NHANES mortality data, 10 missing values in 10,690 rows moved two
+  standard errors by 5% and 11%. In R, drop the incomplete rows first with
+  `subset(design, !is.na(x))`; that gives the values this package gives.
 - **After calibrating a replicate design, R's degrees of freedom depend on the
   method.** R recomputes the rank-based df after post-stratification, raking
   and unbounded linear calibration, but keeps the previous value after raking-

@@ -38,6 +38,10 @@ variance code, the default path in survey >= 4.2):
 
 `:fail` never reaches here: the design constructor refuses it when a
 singleton stratum exists.
+
+With finite population corrections the first stage is multiplied by
+`1 - n_h/N_h`, and each sampled PSU adds the variance of its own subsample
+times `n_h/N_h`, recursively over stages -- R's `multistage`.
 """
 function vcov_influence(d::SurveyDesign, U::AbstractMatrix)
     n, p = size(U)
@@ -46,8 +50,14 @@ function vcov_influence(d::SurveyDesign, U::AbstractMatrix)
     if !isempty(d.adjustments)
         U = Matrix{Float64}(U)
         for adj in d.adjustments
-            _adjust!(U, adj)
+            adj isa _ClusterCalAdj || _adjust!(U, adj)
         end
+    end
+    if d.stages !== nothing
+        cals = Any[a for a in d.adjustments if a isa _ClusterCalAdj]
+        x = isempty(cals) ? U : copy(U)       # within-cluster residuals overwrite x
+        V = _multistage(x, collect(1:n), d.stages, 1, d.lonely_psu, cals)
+        return (V .+ V') ./ 2
     end
 
     # collapse influence contributions to PSU totals
@@ -92,6 +102,81 @@ function vcov_influence(d::SurveyDesign, U::AbstractMatrix)
     if method === :average && nsingle > 0
         nok = d.nstrata - nsingle
         V .*= nok > 0 ? d.nstrata / nok : NaN
+    end
+    return V
+end
+
+# ---------------------------------------------------------------------
+# Finite population corrections and multistage sampling
+# ---------------------------------------------------------------------
+
+# rows grouped by an index, groups in order of first appearance
+function _grouprows(index::AbstractVector{Int}, rows::Vector{Int})
+    pos = Dict{Int,Int}()
+    groups = Vector{Int}[]
+    for r in rows
+        k = get!(pos, index[r], length(groups) + 1)
+        k > length(groups) && push!(groups, Int[])
+        push!(groups[k], r)
+    end
+    return groups
+end
+
+# totals of x within each group, one row per group
+function _grouptotals(x::AbstractMatrix, groups::Vector{Vector{Int}})
+    z = zeros(length(groups), size(x, 2))
+    @inbounds for (k, g) in enumerate(groups), c in axes(x, 2), r in g
+        z[k, c] += x[r, c]
+    end
+    return z
+end
+
+# variance contributed by one sampling stage, over the rows given
+function _onestage(x, rows, st::_Stages, s::Int, lonely::Symbol)
+    p = size(x, 2)
+    V = zeros(p, p)
+    ids = view(st.ids, :, s)
+    strata = _grouprows(view(st.strata, :, s), rows)
+    nh(g) = st.sampsize[g[1], s]
+    grand = lonely === :adjust ?
+        vec(sum(view(x, rows, :), dims = 1)) ./ sum(nh, strata) : zeros(p)
+    nsingle = 0
+    for g in strata
+        n = nh(g); N = st.popsize[g[1], s]
+        f = isinf(N) ? 0.0 : min(n / N, 1.0)
+        if n < 2
+            N <= 1 && continue                 # the whole population: no variance
+            nsingle += 1
+            if lonely === :adjust
+                zc = vec(sum(view(x, g, :), dims = 1)) .- grand
+                V .+= (1 - f) .* (zc * zc')
+            elseif lonely === :fail
+                error("a stage-$s stratum has a single sampled unit and lonely_psu = :fail")
+            end
+            continue
+        end
+        z = _grouptotals(x, _grouprows(ids, g))
+        zc = z .- sum(z, dims = 1) ./ n
+        V .+= ((1 - f) * n / (n - 1)) .* (zc' * zc)
+    end
+    if lonely === :average && nsingle > 0
+        nok = length(strata) - nsingle
+        V .*= nok > 0 ? length(strata) / nok : NaN
+    end
+    return V
+end
+
+function _multistage(x, rows, st::_Stages, s::Int, lonely::Symbol, cals)
+    V = _onestage(x, rows, st, s, lonely)
+    if s < size(st.ids, 2)
+        for g in _grouprows(view(st.ids, :, s), rows)
+            f = st.sampsize[g[1], s] / st.popsize[g[1], s]
+            f == 0 && continue                 # with replacement: nothing below counts
+            for c in cals
+                c.stage == s && _clusterresid!(x, g, c)
+            end
+            V .+= f .* _multistage(x, g, st, s + 1, lonely, cals)
+        end
     end
     return V
 end

@@ -2,29 +2,34 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 title: "ComplexSurvey.jl: Design-based inference for complex survey samples in Julia"
 abstract: >-
-  Design-based inference for stratified, single-stage survey samples using
-  Taylor-series linearization rather than replicate weights. Provides survey
-  design objects; weighted means, totals, proportions and quantiles with
-  domain estimation; per-level estimates for categorical variables with their
-  joint covariance; survey-weighted generalized linear models with interaction
-  terms and subgroup fitting; survey-weighted Cox proportional hazards;
-  multi-degree-of-freedom Wald tests; Rao-Scott chi-square tests; and
-  design-based t-tests. Validated coefficient-by-coefficient against R's
-  survey package on NHANES 2015-2018 and on the Nepal Demographic and Health
-  Survey 2022.
+  Design-based inference for complex survey samples in Julia, by Taylor-series
+  linearization or replicate weights. Supports stratified, clustered and
+  multistage designs with finite population corrections, replicate-weight
+  designs (jackknife, BRR, Fay, bootstrap, successive difference), and
+  two-phase designs such as case-cohort studies. Provides means, totals,
+  ratios, proportions with Korn-Graubard and other confidence intervals,
+  quantiles and domain estimates; generalized linear, ordinal and Cox
+  proportional hazards models; survival curves; predictive margins; linear
+  contrasts; Wald, Rao-Scott and t-tests; and post-stratification, raking and
+  calibration. Results are validated against R's survey package on data that
+  include NHANES 2015-2018, ACS and MEPS 2023, the National Wilms Tumor Study
+  and, for the core estimators, the Nepal Demographic and Health Survey 2022.
 type: software
 authors:
   - family-names: Subedi
-    given-names: Raj
+    given-names: Raj Kumar
+    orcid: "https://orcid.org/0000-0002-9173-4063"
     affiliation: "School of Public Health, Georgia State University"
 repository-code: "https://github.com/rajsubediresearch/ComplexSurvey.jl"
 license: MIT
-version: 0.4.4
-date-released: "2026-12-16"
+version: 0.5.0
+date-released: "2026-12-24"
 keywords:
   - survey statistics
   - complex survey design
   - Taylor linearization
+  - replicate weights
+  - two-phase sampling
   - NHANES
   - DHS
   - epidemiology

@@ -1,0 +1,6 @@
+[deps]
+ComplexSurvey = "39ad1b59-4aec-4364-80b1-b0c20592df2d"
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+
+[compat]
+Documenter = "1"

@@ -32,6 +32,24 @@ struct _GregAdj <: _Adjustment
     wcal::Vector{Float64}    # weights after
 end
 
+# calibration within clusters: residuals within each stage-`stage` unit,
+# applied to the variance from the stages below it
+struct _ClusterCalAdj <: _Adjustment
+    stage::Int
+    M::Matrix{Float64}
+    cw::Vector{Float64}      # weight within the cluster, before calibration
+    calw::Vector{Float64}    # stage weight * sqrt(cw) * g
+end
+
+function _clusterresid!(x::AbstractMatrix, rows::Vector{Int}, a::_ClusterCalAdj)
+    s = [a.calw[r] == 0 ? 0.0 : 1 / a.calw[r] for r in rows]
+    Y = x[rows, :] .* s
+    Mw = a.M[rows, :] .* sqrt.(a.cw[rows])
+    x[rows, :] = (Y .- Mw * (pinv(Mw) * Y)) .* a.calw[rows]
+    return x
+end
+
+_adjname(::_ClusterCalAdj) = "calibrate (within clusters)"
 _adjname(::_PostStratAdj) = "postStratify"
 _adjname(::_RakeAdj) = "rake"
 _adjname(::_GregAdj) = "calibrate"
@@ -164,9 +182,7 @@ function postStratify(des::SurveyDesign, strata, population::DataFrame; partial:
     pop = _poptotals(population, vars, ulev; partial = partial)
     samp = _cattotals(des.weights, index, length(ulev))
     neww = des.weights .* (pop ./ samp)[index]
-    SurveyDesign(des.data, des.strata, des.psu, des.psu_stratum, neww, des.nstrata,
-                 des.npsu, des.lonely_psu,
-                 Any[des.adjustments; _PostStratAdj(index, copy(des.weights), neww)])
+    _reweight(des, neww, _PostStratAdj(index, copy(des.weights), neww))
 end
 
 function postStratify(des::ReplicateDesign, strata, population::DataFrame; partial::Bool = false)
@@ -243,8 +259,7 @@ function rake(des::AbstractSurveyDesign, margins::AbstractVector,
         return ReplicateDesign(des.data, w, A, des.type, des.scale, des.rscales,
                                des.mse, des.rho, _repdf(A))
     end
-    SurveyDesign(des.data, des.strata, des.psu, des.psu_stratum, w, des.nstrata,
-                 des.npsu, des.lonely_psu, Any[des.adjustments; _RakeAdj(last)])
+    _reweight(des, w, _RakeAdj(last))
 end
 
 # ---------------------------------------------------------------------
@@ -354,7 +369,7 @@ end
 
 """
     calibrate(des, terms, population; calfun = :linear, bounds = (-Inf, Inf),
-              maxit = 50, epsilon = 1e-7, refs = Dict())
+              maxit = 50, epsilon = 1e-7, refs = Dict(), stage = 0)
 
 Calibrate the weights so that weighted totals of the model matrix for
 `terms` (with an intercept; the same coding as [`svyglm`](@ref)) equal
@@ -370,11 +385,34 @@ order. R's `calibrate`.
 On a [`SurveyDesign`](@ref) the variance uses the residuals of the
 calibration regression, as R does; on a [`ReplicateDesign`](@ref), every
 replicate weight is calibrated to the same totals.
+
+# Calibration within clusters
+
+When population totals are known only for the clusters that were sampled,
+`stage = 1` calibrates within each first-stage unit (`stage = 2` within each
+second-stage unit, and so on). `population` is then a DataFrame with one row
+per cluster: its identifier column(s), then one column per calibration total,
+named as the model-matrix columns.
+
+```julia
+des = SurveyDesign(df; psu = [:dnum, :snum], fpc = [:fpc1, :fpc2])
+pop = DataFrame("dnum" => ids, "(Intercept)" => nschools, "api99" => totals)
+calibrate(des, [:api99], pop; stage = 1)
+```
+
+This changes the variance only through the later sampling stages, so the design
+needs `fpc` and at least one stage below `stage`. Only unbounded linear
+calibration is available, as in R.
 """
 function calibrate(des::AbstractSurveyDesign, terms::AbstractVector, population;
                    calfun::Symbol = :linear, bounds = (-Inf, Inf), maxit::Int = 50,
                    epsilon::Real = 1e-7,
-                   refs::Dict{Symbol,<:Any} = Dict{Symbol,Any}())
+                   refs::Dict{Symbol,<:Any} = Dict{Symbol,Any}(), stage::Int = 0)
+    if stage > 0
+        calfun === :linear && bounds[1] == -Inf && bounds[2] == Inf ||
+            error("calibration within clusters is linear and unbounded only")
+        return _calibrate_within(des, terms, population, stage, refs)
+    end
     M, pop, _ = _calmatrix(des, terms, population, refs)
     g = _calfactors(M, des.weights, pop, calfun, bounds; maxit = maxit, epsilon = epsilon)
     w = des.weights .* g
@@ -391,9 +429,60 @@ function calibrate(des::AbstractSurveyDesign, terms::AbstractVector, population;
         return ReplicateDesign(des.data, w, A, des.type, des.scale, des.rscales,
                                des.mse, des.rho, closed ? _repdf(A) : des.df)
     end
-    SurveyDesign(des.data, des.strata, des.psu, des.psu_stratum, w, des.nstrata,
-                 des.npsu, des.lonely_psu,
-                 Any[des.adjustments; _GregAdj(M, copy(des.weights), w)])
+    _reweight(des, w, _GregAdj(M, copy(des.weights), w))
+end
+
+_calibrate_within(::AbstractSurveyDesign, args...) =
+    error("calibration within clusters needs a multistage SurveyDesign")
+
+function _calibrate_within(des::SurveyDesign, terms, population, stage::Int, refs)
+    st = des.stages
+    st === nothing && error("calibration within clusters needs a multistage design " *
+                            "with `fpc`: without it only the first stage has variance")
+    stage < size(st.ids, 2) ||
+        error("the design has $(size(st.ids, 2)) sampling stage(s); calibration at " *
+              "stage $stage needs a stage below it")
+    st.stageweights === nothing &&
+        error("calibration within clusters needs the weight from each stage: leave " *
+              "`weights` out so they come from `fpc`, or give one column per stage")
+    population isa DataFrame ||
+        error("population must be a DataFrame with one row per cluster")
+    for t in terms, v in _termvars(t)
+        any(ismissing, des.data[!, v]) && error("missing values in calibration variable $v")
+    end
+    M, nms, _ = designmatrix(des.data, terms; refs = refs)
+    absent = setdiff(nms, names(population))
+    isempty(absent) || error("population needs columns $(absent)")
+    ids = st.idvars[1:stage]
+    all(v -> v in propertynames(population), ids) ||
+        error("population needs the cluster identifier column(s) $(ids)")
+    keyvars = vcat([v for v in st.stratavars[1:min(stage, end)]
+                    if v in propertynames(population)], ids)
+    lookup = Dict{Any,Int}()
+    for i in 1:nrow(population)
+        k = Tuple(string(population[i, v]) for v in keyvars)
+        haskey(lookup, k) && error("population has more than one row for cluster $k")
+        lookup[k] = i
+    end
+
+    sw = vec(prod(st.stageweights[:, 1:stage], dims = 2))
+    cw = [sw[i] > 0 ? des.weights[i] / sw[i] : 0.0 for i in eachindex(sw)]
+    g = ones(nobs(des))
+    for rows in _grouprows(view(st.ids, :, stage), collect(1:nobs(des)))
+        all(r -> isapprox(sw[r], sw[rows[1]]; rtol = 1e-8), rows) ||
+            error("stage-$stage weights vary within a sampling unit")
+        k = Tuple(string(des.data[rows[1], v]) for v in keyvars)
+        haskey(lookup, k) || error("no population totals for cluster $k")
+        pop = Float64[population[lookup[k], nm] for nm in nms]
+        Mi = M[rows, :]; ci = cw[rows]
+        use = [!(pop[j] == 0 && all(iszero, view(Mi, :, j))) for j in eachindex(pop)]
+        Mi = Mi[:, use]; pop = pop[use]
+        rank(Mi) == size(Mi, 2) ||
+            error("cluster $k has too few distinct sampled units to calibrate on $(nms[use])")
+        T = (Mi .* ci)' * Mi
+        g[rows] = 1 .+ Mi * (T \ (pop .- Mi' * ci))
+    end
+    _reweight(des, des.weights .* g, _ClusterCalAdj(stage, M, cw, sw .* sqrt.(cw) .* g))
 end
 
 # ---------------------------------------------------------------------
@@ -406,7 +495,8 @@ end
 Calibrate the phase-2 weights so the phase-2 sample reproduces totals of
 the model matrix for `terms` -- by default the phase-1 totals, which is the
 point: information everyone has at phase 1 sharpens estimates that need
-phase-2 variables (Breslow et al. 2009). R's `calibrate(design, phase = 2,
+phase-2 variables (Breslow et al. 2009). When phase 1 is a weighted survey,
+these are the unweighted totals of the phase-1 sample. R's `calibrate(design, phase = 2,
 formula)`. The calibration variables must be complete at phase 1. The
 variance then uses calibration residuals in its phase-2 component only.
 """
@@ -423,10 +513,12 @@ function calibrate(d::TwoPhaseDesign, terms::AbstractVector, population = nothin
         population = Dict(nms1 .=> vec(sum(M1, dims = 1)))
     end
     M, pop, _ = _calmatrix(d, terms, population, refs)
-    g = _calfactors(M, d.weights, pop, calfun, bounds; maxit = maxit, epsilon = epsilon)
-    w = d.weights .* g
-    TwoPhaseDesign(d.data1, d.data, d.rows, d.stratum, d.nstrata, d.p, w,
-                   Any[d.adjustments; _GregAdj(M, copy(d.weights), w)])
+    # phase-2 weights are calibrated to the phase-1 sample, as in R; any
+    # phase-1 weight is a separate factor
+    w2 = d.weights ./ d.w1
+    g = _calfactors(M, w2, pop, calfun, bounds; maxit = maxit, epsilon = epsilon)
+    TwoPhaseDesign(d.data1, d.data, d.rows, d.stratum, d.nstrata, d.p, d.weights .* g,
+                   Any[d.adjustments; _GregAdj(M, w2, w2 .* g)], d.w1, d.phase1)
 end
 
 postStratify(::TwoPhaseDesign, args...; kwargs...) =

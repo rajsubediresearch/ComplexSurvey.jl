@@ -2,16 +2,6 @@
 # Predictive margins (marginal standardization)
 # =====================================================================
 
-# d mu / d eta, as R's family objects compute it (mu.eta)
-function mueta(::Binomial, eta)
-    # R's C_logit_mu_eta, THRESH = 30
-    (eta > _LOGIT_THRESH || eta < -_LOGIT_THRESH) && return eps(Float64)
-    opexp = 1 + exp(eta)
-    return exp(eta) / (opexp * opexp)
-end
-mueta(::Poisson, eta)  = max(exp(eta), eps(Float64))
-mueta(::Gaussian, eta) = one(eta)
-
 """
     svypredmeans(des, y, terms, group; family = Binomial(), refs = Dict())
 
